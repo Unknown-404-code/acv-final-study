@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 12 YOLO lab</title>
+<meta name="claude:search" content="An interactive study page for Chapter 12 of an applied computer vision course: YOLOv1 object detection. You click to drop an object on a grid and see which cell is responsible and how big the output tensor is, then work through IoU, confidence scores, non-maximum suppression and the loss terms, one idea at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday (study), lively but clear
+   IDEA a lab bench: an image you poke with a sliding window
+   PICTURE the training loop as a ring of 4 stations with the weight's dial in the middle, running live
+   COLOUR deep green #00463c ground, white, lime #e6f5c8 for "active", coral #ff6f59 for error/loss
+   TYPE Inter Tight 800 display + Inter text
+   LAYOUT laptop: title row, then the ring (left, large) beside the readout panel; phone: title, ring as a list, readout */
+:root{color-scheme:light;--bg:light-dark(#ffffff,#0c1512);--ink:light-dark(#10201c,#e6eee9);--muted:light-dark(#4b5d57,#9cb0a8);--line:light-dark(#d5dfdb,#24322d);--panel:light-dark(#f2f7f4,#13201b);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--teal:light-dark(#00695a,#7fd6c2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:800;margin-bottom:12px}
+h3{font-size:20px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--g);color:#fff}
+.hero .sub{color:#cfe3da;font-size:18px;margin-top:10px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px;margin-bottom:28px}
+.chip{display:inline-block;background:var(--lime);color:var(--g);font-weight:700;border-radius:99px;padding:3px 12px;font-size:14px;margin-bottom:12px}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:stretch}
+.ring{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr auto;gap:14px;min-height:460px}
+.ring>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.st{position:relative;z-index:1;background:#0b5a4d;border:1.5px solid #2f7a6c;border-radius:14px;padding:12px 14px;transition:background .25s,color .25s,transform .25s}
+.st b{display:block;font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:17px}
+.st code{font:500 14px/1.4 ui-monospace,Menlo,monospace;color:#cfe3da;display:block;margin-top:2px}
+.st .v{font:700 20px "Inter Tight",Inter,system-ui,sans-serif;margin-top:6px;white-space:nowrap}
+.st.on{background:var(--lime);color:var(--g);border-color:var(--lime);transform:scale(1.04)}
+.st.on code{color:#185c4f}
+.s1{grid-column:2;grid-row:1}.s2{grid-column:3;grid-row:2;align-self:center}.s3{grid-column:2;grid-row:3}.s4{grid-column:1;grid-row:2;align-self:center}
+.core{grid-column:2;grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:1}
+.core svg{width:100%;max-width:200px;height:auto}
+.core .w{font:800 30px "Inter Tight",Inter,system-ui,sans-serif;white-space:nowrap}
+.core small{color:#cfe3da;font-size:14px}
+.panel{background:#0b5a4d;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.meter{font-size:15px}
+.meter .row{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.track{height:16px;border-radius:9px;background:#063a32;overflow:hidden;position:relative}
+.fill{height:100%;border-radius:9px;transition:width .45s}
+.target{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;right:0}
+.hist{display:flex;align-items:end;gap:4px;height:90px;border-bottom:1px solid #2f7a6c}
+.hist i{flex:1;background:var(--coral);border-radius:3px 3px 0 0;min-height:2px;transition:height .4s}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+button{font:600 16px Inter,sans-serif;border-radius:12px;padding:11px 18px;min-height:44px;cursor:pointer;border:2px solid transparent}
+.b1{background:var(--lime);color:var(--g)}.b1:hover{background:#fff}
+.b2{background:transparent;color:#fff;border-color:#4f8f82}.b2:hover{border-color:#fff}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.say{min-height:3.2em;font-size:15.5px;color:#e9f3ee;background:#063a32;border-radius:12px;padding:10px 12px}
+.say b{color:var(--lime)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.steps li::before{content:counter(s);font:800 30px/1 "Inter Tight",Inter,system-ui,sans-serif;color:var(--teal)}
+.steps p{margin:2px 0 0}
+.note{border-left:4px solid var(--coral);background:var(--panel);padding:12px 16px;border-radius:0 12px 12px 0;margin:16px 0}
+.net{display:flex;gap:10px;align-items:stretch;margin:16px 0 10px}
+.layer{flex:1;border-radius:14px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid var(--line);transition:background .3s,border-color .3s}
+.layer .dots{display:flex;flex-direction:column;gap:6px;align-items:center;flex:1;justify-content:center}
+.layer .dots i{width:16px;height:16px;border-radius:50%;background:var(--muted);transition:background .3s}
+.layer span{font-size:13px;text-align:center;line-height:1.25;color:var(--muted)}
+.layer em{font-style:normal;font:700 13px Inter;padding:2px 8px;border-radius:99px}
+.layer.train{border-color:var(--coral);background:color-mix(in srgb,var(--coral) 10%,transparent)}
+.layer.train .dots i{background:var(--coral)}.layer.train em{background:var(--coral);color:#fff}
+.layer.frozen{background:var(--panel)}
+.layer.frozen .dots i{background:var(--teal)}.layer.frozen em{background:var(--teal);color:var(--bg)}
+.toggle{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.toggle button{background:transparent;color:var(--ink);padding:9px 16px}
+.toggle button[aria-pressed=true]{background:var(--g);color:#fff}
+.bars .row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.bars .t{height:14px;background:var(--panel);border-radius:8px;overflow:hidden}
+.bars .t i{display:block;height:100%;background:var(--g);border-radius:8px;transition:width .5s}
+:root[data-theme=dark] .bars .t i{background:var(--teal)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bars .t i{background:var(--teal)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:16px}
+.quiz{background:var(--panel)}
+.q{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.q .opts{display:grid;gap:8px;margin-top:10px}
+.q .opts button{text-align:left;background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-weight:500}
+.q .opts button:hover:not(:disabled){border-color:var(--teal)}
+.q .opts button.ok{background:#d9f2dc;border-color:#2e8b47;color:#0f3d1c}
+.q .opts button.bad{background:#ffe1dc;border-color:var(--coral);color:#6b1a0e}
+.fb{margin-top:10px;font-size:15.5px}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:10px;list-style:none;padding:0;margin:14px 0 0}
+.road li{border:1.5px dashed var(--line);border-radius:12px;padding:10px 14px;color:var(--muted);font-size:15px}
+.road li.now{border:2px solid var(--g);color:var(--ink);background:var(--panel)}
+:root[data-theme=dark] .road li.now{border-color:var(--teal)}
+.road b{display:block;color:inherit}
+.road a{color:inherit;text-decoration:none;display:block}
+footer{font-size:14px;color:var(--muted)}
+.verdict{align-self:flex-start;background:var(--lime);color:var(--g);font:800 22px "Inter Tight",Inter,sans-serif;border-radius:12px;padding:6px 14px}
+.verdict.bad{background:var(--coral);color:#fff}
+.deg{display:block;margin:12px 4px 10px;font-size:16px}
+.deg span{display:block;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:#e6f5c8;height:32px}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig svg text{font:13px Inter,sans-serif;fill:#cfe3da;paint-order:stroke;stroke:#0b5a4d;stroke-width:4px}
+.bars2 .row{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0;font-size:14.5px}
+.bars2 .t{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}.bars2 .t i{display:block;height:100%;border-radius:6px}
+[hidden]{display:none!important}
+.hero .toggle button[aria-pressed=true]{background:var(--lime);color:var(--g)!important}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.cells i{aspect-ratio:1;border-radius:5px;background:#2f7a6c;transition:background .2s,transform .2s}
+.cells i.on{background:var(--lime);transform:scale(1.12)}.cells i.done{background:#5e9c8f}
+textarea{display:block;width:100%;margin-top:6px;font:15px ui-monospace,Menlo,monospace;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.wgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wgrid label{display:flex;flex-direction:column;gap:3px;font-size:14px;color:#cfe3da}
+.wgrid input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#063a32;color:#fff}
+.nn circle{transition:fill .3s}
+.cheat{background:var(--lime);color:var(--g);border-radius:14px;padding:12px 16px;font:700 18px/1.7 "Inter Tight",Inter,sans-serif}
+#bpTable td,#bpTable th{white-space:nowrap}#bpTable td.ch{color:var(--teal);font-weight:700}
+.exsteps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:e}
+.exsteps li{counter-increment:e;background:#0b5a4d;border-radius:12px;padding:10px 14px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.exsteps li::before{content:counter(e);font:800 20px "Inter Tight",Inter,sans-serif;color:var(--lime)}
+.exsteps .a{grid-column:2/-1;font-size:15px;color:#e9f3ee;background:#063a32;border-radius:9px;padding:8px 10px;display:none}
+.exsteps li.open .a{display:block}.exsteps li.open{outline:2px solid var(--lime)}
+.exsteps button{padding:6px 14px;min-height:36px;font-size:15px}
+.calc{background:var(--panel)}
+.calc .chip{background:var(--g);color:#fff}
+mark{background:color-mix(in srgb,var(--coral) 24%,transparent);color:inherit;border-radius:4px;padding:0 3px}
+.cgrid{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:28px;align-items:start;margin-top:18px}
+.inputs{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;position:sticky;top:12px}
+.inputs label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-weight:600}
+.inputs input{font:16px Inter,sans-serif;width:6.5em;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.lbl{font-weight:600;margin-bottom:6px}
+.b3{background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-size:15px;padding:8px 12px;min-height:40px}.b3:hover{border-color:var(--teal)}
+.crow{display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,1.3fr) auto;gap:6px 14px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.crow .n{font:800 26px/1 "Inter Tight",Inter,sans-serif;color:var(--teal);grid-row:span 2}
+.crow .fm{font-weight:600}
+.crow code,.when code{font:500 15px ui-monospace,Menlo,monospace}
+.crow .res{background:var(--g);color:#fff;font:700 17px "Inter Tight",Inter,sans-serif;border-radius:10px;padding:6px 12px;white-space:nowrap;justify-self:end}
+.crow .why{grid-column:2/-1;font-size:14px;color:var(--muted)}
+.crow.end{border-color:var(--teal);border-width:2px}
+.when{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:10px}
+.when div{background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--g);border-radius:12px;padding:14px}
+:root[data-theme=dark] .when div{border-top-color:var(--teal)}
+.when>div>b{display:block;margin-bottom:6px}
+.when span{font-size:15px}
+details.sol{border-top:1px solid var(--line);padding:10px 0}
+details.sol summary{cursor:pointer;font-weight:600;color:var(--teal)}
+@media(max-width:820px){.lab,.grid2,.cgrid{grid-template-columns:minmax(0,1fr)}.inputs{position:static}}
+@media(max-width:600px){.crow{grid-template-columns:32px minmax(0,1fr)}.crow .n{grid-row:span 4}.crow .res{justify-self:start}.crow .why{grid-column:2}}
+@media(max-width:600px){
+ .ring{display:flex;flex-direction:column;min-height:0}.ring>svg{display:none}
+ .core{order:-1;flex-direction:row;gap:14px;justify-content:flex-start}.core svg{max-width:120px}
+ .bars .row{grid-template-columns:7em minmax(0,1fr) 4.6em;font-size:14px}
+ .net{gap:5px}.layer span{font-size:11.5px}
+ table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.grid8{display:grid;gap:3px;margin:0 auto;width:100%}
+.px{display:block;width:100%;aspect-ratio:1;padding:0;min-height:0;border:0;cursor:pointer;border-radius:4px;background:#2f7a6c;transition:background .2s,outline-color .2s;outline:2px solid transparent}
+.px.on{background:var(--lime)}.px.w{outline-color:var(--coral)}
+.big{font:800 clamp(30px,4.5vw,44px)/1 "Inter Tight",Inter,sans-serif;white-space:nowrap}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.cmp div{background:#063a32;border-radius:12px;padding:12px}
+.cmp small{display:block;color:#cfe3da;font-size:13.5px}
+.convrow{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,4fr);gap:14px;align-items:start}
+.lbl2{color:#cfe3da;font-size:14px;margin-bottom:6px}
+.mat{display:grid;gap:3px}
+.mat span{aspect-ratio:1;display:grid;place-items:center;border-radius:5px;background:#063a32;color:#fff;font:600 clamp(11px,1.4vw,15px) Inter,sans-serif;outline:2px solid transparent;cursor:default}
+.mat span.win{outline-color:var(--lime);background:#2f7a6c}
+.mat span.cur{outline-color:var(--lime)}
+#cvOut span{cursor:pointer}
+.b2[aria-pressed=true]{background:var(--lime);color:var(--g)}
+@media(max-width:600px){.convrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.convrow>div:first-child{grid-column:1/-1}}
+.strip{position:relative;display:grid;gap:3px;margin-top:6px}
+.strip span{aspect-ratio:1;border-radius:5px;background:#2f7a6c;display:grid;place-items:center;color:#cfe3da;font-size:12px}
+.strip span.pad{background:transparent;border:1.5px dashed #6fa89b}
+.strip span.left{background:#8a3b30}
+.strip .win{position:absolute;top:-5px;bottom:-5px;border:3px solid var(--lime);border-radius:8px;background:rgba(230,245,200,.18);transition:left .3s}
+.stops{position:relative;height:30px;margin-top:8px}
+.stops i{position:absolute;top:0;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--lime);color:var(--g);font:700 12px/22px Inter,sans-serif;text-align:center;font-style:normal}
+.sl4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;margin-top:8px}
+.sl4 label{color:#e9f3ee;font-size:15px}.sl4 b{color:var(--lime)}
+.fstack{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fstack .ch{display:grid;gap:2px;width:clamp(48px,9vw,84px)}
+.fstack .ch i{aspect-ratio:1;border-radius:2px}
+.fstack .plus{color:#fff;font:700 18px Inter,sans-serif}
+.fstack .bias{width:22px;height:22px;border-radius:50%;background:var(--coral)}
+.kstack{display:flex;flex-wrap:wrap;gap:5px}
+.kstack i{width:26px;height:26px;border-radius:5px;background:var(--lime);opacity:.85}
+.anet{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.anet button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;background:transparent;border:0;padding:4px;min-height:0;color:#cfe3da;font:500 12.5px Inter,sans-serif}
+.anet button i{display:block;border-radius:6px;background:#2f7a6c;border:2px solid #4f8f82}
+.anet button.pool i{background:#063a32;border-style:dashed}
+.anet button.fc i{background:#8a3b30;border-color:#ff6f59}
+.anet button[aria-pressed=true] i{background:var(--lime);border-color:var(--lime)}
+.anet button[aria-pressed=true]{color:#fff;font-weight:700}
+.img12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;width:100%;max-width:440px;margin:0 auto}
+.img12 button{display:block;width:100%;aspect-ratio:1;padding:0;min-height:0;border:0;border-radius:3px;cursor:pointer}
+.img12 button.in{outline:2px solid var(--coral);outline-offset:-1px}
+.compass{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:260px}
+.compass span{border-radius:10px;padding:8px 4px;text-align:center;font:700 15px Inter,sans-serif;color:#fff;background:#063a32}
+.compass small{display:block;font:500 12px Inter,sans-serif;color:#cfe3da}
+.gin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
+.gin input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#0b5a4d;color:#fff;text-align:center}
+</style></head>
+<body>
+
+<header class="band hero" id="top">
+<div class="wrap">
+ <span class="chip">Chapter 12 · Idea 1 of 4 · S 2–7, 13</span> <a class="chip" href="#idea4" style="background:transparent;color:#e6f5c8;border:1.5px solid #e6f5c8;text-decoration:none">Jump to Idea 4 ↓</a>
+ <h1>YOLO: one look, one grid</h1>
+ <p class="sub">YOLO cuts the image into an S×S grid and runs the network <b>once</b>. Click anywhere on the image to drop an object's centre: the cell it lands in is <b>responsible</b> for detecting it.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="fig" id="ygFig" style="min-height:320px;cursor:crosshair"><svg id="ygSvg" role="img" aria-label="Image split into a grid; click to place an object centre"></svg></div>
+  </div>
+  <div class="panel">
+   <label class="lbl2" style="display:block">Grid S = <b id="ySV">7</b><input type="range" id="yS" min="2" max="9" step="1" value="7" style="width:100%"></label>
+   <div class="cmp">
+    <div><small>centre x (0–1)</small><div class="gin" style="grid-template-columns:minmax(0,1fr)"><input id="yx" type="number" step="0.01" min="0" max="0.999" value="0.18" aria-label="x"></div></div>
+    <div><small>centre y (0–1)</small><div class="gin" style="grid-template-columns:minmax(0,1fr)"><input id="yy" type="number" step="0.01" min="0" max="0.999" value="0.22" aria-label="y"></div></div>
+   </div>
+   <div class="verdict" id="yV">Row 2, column 2</div>
+   <div class="lbl2" style="margin-top:6px">What each cell outputs (B = 2, C = 20)</div>
+   <div id="yVec" style="display:flex;gap:2px;flex-wrap:wrap;margin-top:6px"></div>
+   <div class="say" id="ySay"></div>
+  </div>
+ </div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Two-stage vs one-stage (S 2–5)</h2>
+  <div class="scroll"><table>
+   <thead><tr><th></th><th>R-CNN (two-stage)</th><th>YOLO (one-stage)</th></tr></thead>
+   <tbody>
+    <tr><td>How</td><td>propose ~<b>2000</b> regions, classify each one</td><td>whole image, <b>one</b> forward pass: detection as one regression</td></tr>
+    <tr><td>Speed</td><td>slow</td><td>real time (~45 fps)</td></tr>
+    <tr><td>Context</td><td>sees one crop at a time</td><td>sees the whole image → fewer background mistakes</td></tr>
+   </tbody></table></div>
+  <p style="margin-top:12px"><b>Detection vs classification:</b> detection gives <b>what + where</b> (class and box), classification gives just the label.</p>
+ </div>
+ <div>
+  <h2>Each cell's output (S 6–7)</h2>
+  <p>Each cell predicts <b>B = 2 boxes</b>, each with <b>5 numbers</b>: x, y (centre, relative to the cell), w, h (relative to the image), confidence. Plus <b>C = 20</b> class probabilities shared by the cell's boxes.</p>
+  <p class="big" style="color:var(--ink)">S × S × (5B + C)</p>
+  <p>7 × 7 cells × 2 boxes = <b>98 boxes</b> before filtering. Network: 24 conv + 2 fully connected layers.</p>
+  <div class="note"><b>Limitation:</b> only 2 boxes and one class list per cell → a group of small objects (a flock of birds) is hard. Big objects are fine: deep neurons have large receptive fields.</div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Responsible cell + output size</h2>
+ <p>Uses S and the centre from above.</p>
+ <div id="yRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Which cell is responsible?"</b><span><code>col = ⌊S·x⌋ + 1</code>, <code>row = ⌊S·y⌋ + 1</code>. Round <strong>down</strong>, then add 1.</span></div>
+  <div><b>"Output tensor size?"</b><span><code>S × S × (5B + C)</code>. S = 7, B = 2, C = 20 → 7×7×30 = 1470.</span></div>
+  <div><b>"How many boxes?"</b><span><code>S × S × B</code> = 98 for S = 7.</span></div>
+ </div>
+ <div class="note"><b>Trap:</b> the 5 is <b>per box</b> (5B), the C classes are <b>per cell</b> (counted once). 7×7×(5 + 20)×2 is wrong.</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) 7×7 grid, object centre (0.18, 0.22). Which cell?</summary>col = ⌊1.26⌋ + 1 = <b>2</b>, row = ⌊1.54⌋ + 1 = <b>2</b> → cell (row 2, col 2).</details>
+  <details class="sol"><summary>b) Output size for S = 3 (B = 2, C = 20)?</summary>3 × 3 × 30 = <b>270</b></details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 2.</p>
+ <div id="quiz1"></div>
+ <h3 style="margin-top:24px">Your route through Chapter 12</h3>
+ <ul class="road" id="road"></ul>
+</div>
+</section>
+
+<section class="band hero" id="idea2">
+<div class="wrap">
+ <span class="chip">Chapter 12 · Idea 2 of 4 · S 7–9</span>
+ <h1>IoU: how much do two boxes overlap?</h1>
+ <p class="sub"><b style="color:#e6f5c8">Lime = ground truth</b>, <b style="color:#ff8b7a">coral = prediction</b>. <b>Drag the coral box</b> (or type corners). IoU = overlap ÷ union, from 0 (no overlap) to 1 (identical). Then confidence = Pr(Object) × IoU.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px"><div class="fig" id="ioFig" style="min-height:330px;touch-action:none"><svg id="ioSvg" role="img" aria-label="Two boxes on a grid; drag the prediction box"></svg></div></div>
+  <div class="panel">
+   <div class="cmp">
+    <div><small style="color:#e6f5c8">Truth x1, y1, x2, y2</small><div class="gin" style="grid-template-columns:repeat(4,minmax(0,1fr))" id="ioA"></div></div>
+    <div><small style="color:#ff8b7a">Prediction x1, y1, x2, y2</small><div class="gin" style="grid-template-columns:repeat(4,minmax(0,1fr))" id="ioB"></div></div>
+   </div>
+   <div class="cmp">
+    <div><small>Pr(Object)</small><div class="gin" style="grid-template-columns:minmax(0,1fr)"><input id="ioP" type="number" step="0.05" value="0.8" aria-label="Pr Object"></div></div>
+    <div><small>Pr(Class | Object)</small><div class="gin" style="grid-template-columns:minmax(0,1fr)"><input id="ioC" type="number" step="0.05" value="0.9" aria-label="Pr Class given Object"></div></div>
+   </div>
+   <div class="btns"><button class="b2" data-ip="0">Slide 8</button><button class="b2" data-ip="1">(2,2)–(6,6) vs (4,4)–(8,8)</button><button class="b2" data-ip="2">(0,0)–(4,4) vs (2,0)–(6,4)</button><button class="b2" data-ip="3">No overlap</button></div>
+   <div class="big" id="ioBig"></div>
+   <div class="say" id="ioSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>IoU → confidence → class score</h2>
+ <p>Uses the boxes and probabilities above.</p>
+ <div id="ioRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"IoU of two boxes"</b><span><code>w = min(x2) − max(x1)</code>, <code>h = min(y2) − max(y1)</code>, I = w·h (0 if either is negative), IoU = <code>I / (A + B − I)</code>.</span></div>
+  <div><b>"Confidence score"</b><span><code>C = Pr(Object) × IoU</code></span></div>
+  <div><b>"Class-specific score"</b><span><code>C × Pr(Class | Object)</code>. Pick the largest class for the box.</span></div>
+  <div><b>"Confidence filtering"</b><span>Drop boxes whose class score is below the threshold (e.g. 0.5), sort the rest high → low.</span></div>
+ </div>
+ <div class="note"><b>Trap:</b> union = A + B − I, <b>not</b> A + B (that counts the overlap twice). Slide 8: 36 / 62 = 0.58, not 36 / 98.</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Slide 9 dog boxes: (conf, P(dog)) = (0.8, 0.9), (0.65, 0.91), (0.4, 0.3), (0.2, 0.5). Threshold 0.5: which survive?</summary>Scores 0.72, <b>0.59</b>, 0.12, 0.10 → keep the first two (0.72 and 0.59), sorted. NMS then decides between them (Idea 3).</details>
+  <details class="sol"><summary>b) Box with Pr(Obj) = 0.75, IoU = 0.75, classes [car 0.15, person 0.7, bike 0.15]. Confidence and best class score?</summary>C = 0.75 × 0.75 = <b>0.5625</b>. Best = person: 0.5625 × 0.7 = <b>0.394</b>.</details>
+  <details class="sol"><summary>c) Pr(Obj) = 0.85, IoU = 0.8, classes [car 0.45, person 0.4, bike 0.15]?</summary>C = <b>0.68</b>. Best = car: 0.68 × 0.45 = <b>0.306</b>.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 3.</p>
+ <div id="quiz2"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea3">
+<div class="wrap">
+ <span class="chip">Chapter 12 · Idea 3 of 4 · S 9–12</span>
+ <h1>NMS: remove the duplicate boxes</h1>
+ <p class="sub">YOLO fires several boxes on the same object. NMS keeps the best one and deletes boxes that overlap it too much. Move the threshold and switch class-aware on/off, then press <b>Play</b>.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div id="nmCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px"></div>
+   <div class="lbl2" style="margin-top:14px">IoU between boxes</div>
+   <div class="scroll"><table class="sb" id="nmMat"></table></div>
+  </div>
+  <div class="panel">
+   <div class="btns"><button class="b2" data-np="0">P12.2 (one class)</button><button class="b2" data-np="1">P12.3 (car / person / bike)</button><button class="b2" data-np="2">Slide 11</button></div>
+   <label class="lbl2" style="display:block">NMS IoU threshold = <b id="nmTV">0.30</b><input type="range" id="nmT" min="0.05" max="0.95" step="0.05" value="0.3" style="width:100%"></label>
+   <div class="toggle" id="nmAware" role="group" aria-label="NMS type"><button aria-pressed="true" data-a="1">Class-aware</button><button aria-pressed="false" data-a="0">Class-agnostic</button></div>
+   <div class="btns"><button class="b1" id="nmPlay">Play NMS</button></div>
+   <div class="verdict" id="nmV"></div>
+   <div class="say" id="nmSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Every comparison, in order</h2>
+ <p>Uses the preset, threshold and mode above.</p>
+ <div id="nmRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>Step 1</b><span>Sort boxes by score, high → low.</span></div>
+  <div><b>Step 2</b><span>Take the highest <strong>surviving</strong> box → keep it.</span></div>
+  <div><b>Step 3</b><span>Every lower surviving box with IoU &gt; threshold → suppress.</span></div>
+  <div><b>Step 4</b><span>Repeat with the next surviving box. A suppressed box can't suppress anyone.</span></div>
+  <div><b>Class-aware</b><span>Only compare boxes of the <strong>same class</strong>. A dog and a cat next to each other both survive.</span></div>
+ </div>
+ <div class="note"><b>Trap:</b> the threshold works "backwards". <b>Lower</b> threshold → more gets suppressed → <b>fewer</b> boxes. Slide 11: IoU 0.40 → B is suppressed at 0.30, kept at 0.50, 0.70, 0.80.</div>
+ <h3 style="margin-top:24px">Your turn (use the presets to check)</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) P12.2 at thresholds 0.3, 0.5, 0.7?</summary>0.3 → <b>A, C, E</b> (D suppressed by C, so it can't remove E). 0.5 → <b>A, C, D</b> (D survives and removes E with 0.60). 0.7 → <b>all five</b>.</details>
+  <details class="sol"><summary>b) P12.3 at 0.5, class-aware vs agnostic?</summary>Aware → <b>A, B, E</b>. Agnostic → <b>A, D</b>: the person B is wrongly deleted because it overlaps the car A.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 4.</p>
+ <div id="quiz3"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea4">
+<div class="wrap">
+ <span class="chip">Chapter 12 · Idea 4 of 4 · S 15</span>
+ <h1>The loss: which terms switch on?</h1>
+ <p class="sub">YOLO's loss is a sum of squared errors with 4 parts. Which parts count depends on <b>whether the cell has an object</b> and <b>which of its 2 boxes is responsible</b> (the one with the higher IoU).</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel">
+   <div class="lbl2">The cell</div>
+   <div class="toggle" id="lsCell" role="group" aria-label="Cell type"><button aria-pressed="true" data-c="1">Has an object centre</button><button aria-pressed="false" data-c="0">Empty</button></div>
+   <div class="lbl2" style="margin-top:14px">Looking at</div>
+   <div class="toggle" id="lsBox" role="group" aria-label="Which box"><button aria-pressed="true" data-b="1">Box 1 (IoU 0.70)</button><button aria-pressed="false" data-b="2">Box 2 (IoU 0.30)</button></div>
+   <div class="say" id="lsSay" style="margin-top:14px"></div>
+  </div>
+  <div class="panel"><div id="lsTerms" style="display:grid;gap:8px"></div></div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Why √w and √h? (one small sum)</h2>
+ <p>Both boxes are off by <b>5 pixels</b> in width. Which mistake is worse?</p>
+ <div id="sqRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>λ_coord = 5</b><span>Box position matters a lot, so its error is weighted up.</span></div>
+  <div><b>λ_noobj = 0.5</b><span>Most cells are empty; without down-weighting, their "no object" error would dominate training.</span></div>
+  <div><b>√w, √h</b><span>The same pixel error counts <strong>more on a small box</strong> than on a big one.</span></div>
+  <div><b>Responsible box</b><span>Of the cell's 2 boxes, the one with the <strong>highest IoU</strong> with the truth.</span></div>
+ </div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>Cell A contains an object centre, cell B is empty. Which loss terms are active?</summary>A: <b>coordinate</b> loss (responsible box), <b>object confidence</b> loss, <b>class</b> loss. B: only the <b>no-object confidence</b> loss.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <div id="quiz4"></div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+ <h2>Chapter 12 on one screen</h2>
+ <div class="scroll"><table>
+  <thead><tr><th>Question says…</th><th>You do…</th></tr></thead>
+  <tbody>
+   <tr><td>"YOLO vs R-CNN"</td><td>One pass, regression, real time vs ~2000 proposals classified one by one.</td></tr>
+   <tr><td>"Output size"</td><td>S × S × (5B + C) = 7 × 7 × 30 = 1470. Boxes = S·S·B = 98.</td></tr>
+   <tr><td>"Which cell?"</td><td>col = ⌊S·x⌋ + 1, row = ⌊S·y⌋ + 1 (the centre's cell).</td></tr>
+   <tr><td>"IoU"</td><td>I / (A + B − I), with I = overlap w × h (0 if negative).</td></tr>
+   <tr><td>"Confidence / class score"</td><td>Pr(Obj) × IoU, then × Pr(Class | Obj). Filter below the threshold.</td></tr>
+   <tr><td>"NMS"</td><td>Sort, keep the top, suppress IoU &gt; threshold, repeat. Lower threshold = fewer boxes. Class-aware = same class only.</td></tr>
+   <tr><td>"Loss terms"</td><td>Object cell: coord (×5) + object conf + class. Empty cell: no-object conf (×0.5) only.</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap"><a href="index.html">← Exam questions solved</a> · Made for my own revision of CSBP441 Chapter 12 (LN_12, YOLOv1). Slide numbers follow the lecture file. Trust the slides and the doctor if anything differs.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const wait=ms=>new Promise(r=>setTimeout(r,matchMedia('(prefers-reduced-motion: reduce)').matches?0:ms));
+const n4=v=>(v<0?'−':'')+Math.abs(v).toFixed(4);
+const p=v=>v<0?'('+v+')':String(v);
+const M=s=>`<mark>${s}</mark>`;
+const fmt=v=>(+v.toFixed(4)).toLocaleString('en-US',{maximumFractionDigits:4});
+const row=(r,i,last)=>`<div class="crow${last?' end':''}"><span class="n">${i+1}</span><span class="fm">${r[0]}<br><code>${r[1]}</code></span><code>${r[2]}</code><span class="res">${r[3]}</span><span class="why">${r[4]}</span></div>`;
+const mkQuiz=(id,Q)=>{
+ $(id).innerHTML=Q.map((q,i)=>`<div class="q" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button data-j="${j}">${String.fromCharCode(65+j)}. ${o}</button>`).join('')}</div><div class="fb" aria-live="polite"></div></div>`).join('');
+ $(id).addEventListener('click',e=>{const b=e.target.closest('.opts button');if(!b)return;const box=b.closest('.q'),q=Q[box.dataset.i],j=+b.dataset.j;
+  box.querySelectorAll('.opts button').forEach(x=>{x.disabled=true;if(+x.dataset.j===q[2])x.classList.add('ok')});if(j!==q[2])b.classList.add('bad');
+  box.querySelector('.fb').innerHTML=(j===q[2]?'<b style="color:#2e8b47">✓ Correct.</b> ':'<b style="color:var(--coral)">✗ Not quite.</b> ')+q[3];});
+};
+
+/* idea 1: grid */
+const yGet=()=>({S:+$('yS').value,x:Math.min(0.999,Math.max(0,+$('yx').value||0)),y:Math.min(0.999,Math.max(0,+$('yy').value||0))});
+const yCalc=()=>{const{S,x,y}=yGet(),col=Math.floor(S*x)+1,rw=Math.floor(S*y)+1,sz=S*S*30;$('ySV').textContent=S;
+ {const sv=$('ygSvg'),W=sv.clientWidth,H=sv.clientHeight,Z=Math.min(W,H)-4,ox=(W-Z)/2,oy=2,c=Z/S;let o=`<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd3ff"/><stop offset=".65" stop-color="#cfeaf5"/><stop offset=".65" stop-color="#a8d08d"/><stop offset="1" stop-color="#6fa85a"/></linearGradient></defs><rect x="${ox}" y="${oy}" width="${Z}" height="${Z}" fill="url(#sky)" rx="6"/>`;
+  o+=`<rect x="${ox+(col-1)*c}" y="${oy+(rw-1)*c}" width="${c}" height="${c}" fill="rgba(255,111,89,.45)" stroke="#ff6f59" stroke-width="3"/>`;
+  for(let i=1;i<S;i++)o+=`<line x1="${ox+i*c}" x2="${ox+i*c}" y1="${oy}" y2="${oy+Z}" stroke="#063a32" stroke-opacity=".45"/><line y1="${oy+i*c}" y2="${oy+i*c}" x1="${ox}" x2="${ox+Z}" stroke="#063a32" stroke-opacity=".45"/>`;
+  const px=ox+x*Z,py=oy+y*Z,bw=Z*0.22,bh=Z*0.16;
+  o+=`<rect x="${px-bw/2}" y="${py-bh/2}" width="${bw}" height="${bh}" fill="none" stroke="#00463c" stroke-width="3" rx="3"/><circle cx="${px}" cy="${py}" r="6" fill="#00463c" stroke="#fff" stroke-width="2"/>`;
+  sv.innerHTML=o;sv.dataset.geo=JSON.stringify([ox,oy,Z]);}
+ $('yV').textContent=`Row ${rw}, column ${col}`;
+ $('yVec').innerHTML=[...Array(30)].map((_,i)=>`<span title="${i<5?'box 1':i<10?'box 2':'class '+(i-9)}" style="width:12px;height:22px;border-radius:3px;background:${i<5?'#e6f5c8':i<10?'#ffd2c9':'#8fd3ff'}"></span>`).join('');
+ $('ySay').innerHTML=`<b style="color:#e6f5c8">5</b> box 1 + <b style="color:#ffd2c9">5</b> box 2 + <b style="color:#8fd3ff">20</b> classes = <b>30</b> numbers per cell. ${S}×${S} cells → <b>${fmt(sz)}</b> numbers in total, ${S*S*2} boxes.`;
+ const R=[['Column','⌊S·x⌋ + 1',`⌊${M(S)}×${M(x)}⌋ + 1 = ⌊${+(S*x).toFixed(2)}⌋ + 1`,'col '+col,'Counting from the left, starting at 1.'],
+  ['Row','⌊S·y⌋ + 1',`⌊${M(S)}×${M(y)}⌋ + 1 = ⌊${+(S*y).toFixed(2)}⌋ + 1`,'row '+rw,'Counting from the top.'],
+  ['Per cell','5B + C',`5×${M(2)} + ${M(20)}`,'30','Two boxes of 5 + 20 class probabilities.'],
+  ['Output size','S × S × (5B + C)',`${M(S)} × ${M(S)} × 30`,fmt(sz),S===7?'The classic YOLOv1 answer.':'For S = 7 it would be 1470.']];
+ $('yRows').innerHTML=R.map((r,i)=>row(r,i,i===3)).join('');};
+['yS','yx','yy'].forEach(i=>$(i).addEventListener('input',yCalc));
+$('ygSvg').addEventListener('click',e=>{const sv=$('ygSvg'),[ox,oy,Z]=JSON.parse(sv.dataset.geo),b=sv.getBoundingClientRect(),x=(e.clientX-b.left-ox)/Z,y=(e.clientY-b.top-oy)/Z;if(x<0||x>=1||y<0||y>=1)return;$('yx').value=x.toFixed(2);$('yy').value=y.toFixed(2);yCalc()});
+new ResizeObserver(yCalc).observe($('ygFig'));
+
+mkQuiz('quiz1',[
+ ['What is the central idea of YOLO?',['Detection as a single regression: one network pass over the whole image','Classify 2000 proposed regions one by one','Template matching at many scales'],0,'"You Only Look Once".'],
+ ['For S = 7, B = 2, C = 20, what is the YOLOv1 output size?',['7×7×30 = 1470','7×7×25 = 1225','7×7×50 = 2450'],0,'5B + C = 10 + 20 = 30 per cell.'],
+ ['Which grid cell is responsible for an object?',['The cell containing the object\'s centre','Every cell the box touches','The top-left cell'],0,'Only the centre\'s cell.'],
+ ['Which five values belong to each box prediction?',['x, y, w, h, confidence','x, y, class, w, h','r, g, b, w, h'],0,'Class probabilities are per cell, not per box.'],
+ ['How many candidate regions did the original R-CNN use?',['About 2000','About 49','About 98'],0,'Selective search → ~2000 proposals per image.'],
+ ['True or False: one YOLO forward pass means YOLO can produce only one bounding box.',['True','False'],1,'One pass, but 98 boxes (7×7×2) before filtering.']
+]);
+
+/* idea 2: IoU */
+const IP=[[[0,0,7,7],[1,1,8,8]],[[2,2,6,6],[4,4,8,8]],[[0,0,4,4],[2,0,6,4]],[[0,0,3,3],[5,5,9,8]]];
+$('ioA').innerHTML=[0,1,2,3].map(i=>`<input type="number" id="ia${i}" aria-label="truth ${i}">`).join('');
+$('ioB').innerHTML=[0,1,2,3].map(i=>`<input type="number" id="ib${i}" aria-label="prediction ${i}">`).join('');
+const ioV=k=>[0,1,2,3].map(i=>+$('i'+k+i).value||0);
+const ioGeo={};
+const ioCalc=()=>{const A=ioV('a'),B=ioV('b'),w=Math.min(A[2],B[2])-Math.max(A[0],B[0]),h=Math.min(A[3],B[3])-Math.max(A[1],B[1]),I=w>0&&h>0?w*h:0,aA=(A[2]-A[0])*(A[3]-A[1]),aB=(B[2]-B[0])*(B[3]-B[1]),U=aA+aB-I,iou=U>0?I/U:0,po=+$('ioP').value||0,pc=+$('ioC').value||0,cf=po*iou,f=v=>+v.toFixed(4);
+ {const sv=$('ioSvg'),W=sv.clientWidth,H=sv.clientHeight,N=10,Z=Math.min(W,H)-28,ox=(W-Z)/2+8,oy=6,c=Z/N,X=v=>ox+v*c,Y=v=>oy+v*c;Object.assign(ioGeo,{ox,oy,c});let o='';
+  for(let i=0;i<=N;i++)o+=`<line x1="${X(i)}" x2="${X(i)}" y1="${Y(0)}" y2="${Y(N)}" stroke="#2f7a6c" stroke-width=".7"/><line y1="${Y(i)}" y2="${Y(i)}" x1="${X(0)}" x2="${X(N)}" stroke="#2f7a6c" stroke-width=".7"/>${i%2?'':`<text x="${X(i)}" y="${Y(N)+16}" text-anchor="middle">${i}</text><text x="${X(0)-6}" y="${Y(i)+4}" text-anchor="end">${i}</text>`}`;
+  o+=`<rect x="${X(A[0])}" y="${Y(A[1])}" width="${(A[2]-A[0])*c}" height="${(A[3]-A[1])*c}" fill="rgba(230,245,200,.18)" stroke="#e6f5c8" stroke-width="3"/>`;
+  if(I)o+=`<rect x="${X(Math.max(A[0],B[0]))}" y="${Y(Math.max(A[1],B[1]))}" width="${w*c}" height="${h*c}" fill="rgba(255,255,255,.55)"/><text x="${X(Math.max(A[0],B[0])+w/2)}" y="${Y(Math.max(A[1],B[1])+h/2)+5}" text-anchor="middle" style="fill:#00463c;font-weight:800">I = ${f(I)}</text>`;
+  o+=`<rect id="ioDrag" x="${X(B[0])}" y="${Y(B[1])}" width="${(B[2]-B[0])*c}" height="${(B[3]-B[1])*c}" fill="rgba(255,111,89,.18)" stroke="#ff6f59" stroke-width="3" style="cursor:move"/>`;
+  sv.innerHTML=o;}
+ $('ioBig').textContent='IoU = '+iou.toFixed(4);
+ $('ioSay').innerHTML=`Overlap ${f(I)}, union ${f(aA)} + ${f(aB)} − ${f(I)} = ${f(U)}.<br>Confidence = ${po} × ${iou.toFixed(4)} = <b style="color:#e6f5c8">${cf.toFixed(4)}</b>, class score = <b style="color:#e6f5c8">${(cf*pc).toFixed(4)}</b>`;
+ const R=[['Overlap width','min(x2) − max(x1)',`min(${M(A[2])}, ${M(B[2])}) − max(${M(A[0])}, ${M(B[0])})`,'w = '+f(w),w>0?'Positive: they overlap left-right.':'≤ 0 → no overlap, IoU = 0.'],
+  ['Overlap height','min(y2) − max(y1)',`min(${M(A[3])}, ${M(B[3])}) − max(${M(A[1])}, ${M(B[1])})`,'h = '+f(h),h>0?'Positive: they overlap up-down.':'≤ 0 → no overlap, IoU = 0.'],
+  ['Intersection','I = w · h',I?`${f(w)} × ${f(h)}`:'no overlap','I = '+f(I),'The shared area.'],
+  ['Union','A + B − I',`${f(aA)} + ${f(aB)} − ${f(I)}`,'U = '+f(U),'Subtract I once so the overlap is not counted twice.'],
+  ['IoU','I / U',`${f(I)} / ${f(U)}`,iou.toFixed(4),iou>0.5?'Large overlap.':iou>0?'Some overlap.':'No overlap.'],
+  ['Confidence','Pr(Object) × IoU',`${M(po)} × ${iou.toFixed(4)}`,cf.toFixed(4),'How sure + how well placed.'],
+  ['Class score','C × Pr(Class | Object)',`${cf.toFixed(4)} × ${M(pc)}`,(cf*pc).toFixed(4),'This is what gets filtered and sorted before NMS.']];
+ $('ioRows').innerHTML=R.map((r,i)=>row(r,i,i===6)).join('');};
+const ioSet=k=>{IP[k][0].forEach((v,i)=>$('ia'+i).value=v);IP[k][1].forEach((v,i)=>$('ib'+i).value=v);ioCalc()};
+document.querySelectorAll('#ioA input,#ioB input,#ioP,#ioC').forEach(i=>i.addEventListener('input',ioCalc));
+document.querySelectorAll('[data-ip]').forEach(b=>b.onclick=()=>ioSet(+b.dataset.ip));
+{let d=null;const sv=$('ioSvg');
+ sv.addEventListener('pointerdown',e=>{if(e.target.id!=='ioDrag')return;d={x:e.clientX,y:e.clientY,B:ioV('b')};sv.setPointerCapture(e.pointerId)});
+ sv.addEventListener('pointermove',e=>{if(!d)return;const dx=Math.round((e.clientX-d.x)/ioGeo.c),dy=Math.round((e.clientY-d.y)/ioGeo.c),w=d.B[2]-d.B[0],h=d.B[3]-d.B[1],x1=Math.max(0,Math.min(10-w,d.B[0]+dx)),y1=Math.max(0,Math.min(10-h,d.B[1]+dy));
+  if(x1!==+$('ib0').value||y1!==+$('ib1').value){$('ib0').value=x1;$('ib1').value=y1;$('ib2').value=x1+w;$('ib3').value=y1+h;ioCalc()}});
+ sv.addEventListener('pointerup',()=>d=null);}
+new ResizeObserver(ioCalc).observe($('ioFig'));ioSet(0);
+
+mkQuiz('quiz2',[
+ ['How is the confidence score in the lecture calculated?',['Pr(Object) × IoU(pred, truth)','Pr(Object) + IoU','IoU ÷ Pr(Object)'],0,'Objectness times how well the box fits.'],
+ ['If Pr(Object) = 0.8 and IoU = 0.58, the confidence is about:',['0.46','1.38','0.22'],0,'0.8 × 0.58 = 0.464.'],
+ ['What does confidence filtering do?',['Removes boxes whose score is below a threshold','Merges overlapping boxes','Resizes boxes'],0,'Then the survivors are sorted and passed to NMS.'],
+ ['Truth (0,0)–(7,7), prediction (1,1)–(8,8). IoU?',['36/62 ≈ 0.58','36/98 ≈ 0.37','49/62 ≈ 0.79'],0,'Union = 49 + 49 − 36 = 62.'],
+ ['True or False: the illustrated confidence score multiplies objectness by IoU.',['True','False'],0,'C = Pr(Object) × IoU.']
+]);
+
+/* idea 3: NMS */
+const NP=[{b:[['A',0.90,''],['B',0.82,''],['C',0.76,''],['D',0.68,''],['E',0.60,'']],iou:{AB:.65,AC:.20,AD:.10,AE:.05,BC:.55,BD:.15,BE:.05,CD:.45,CE:.25,DE:.60},t:0.3},
+ {b:[['A',0.95,'car'],['B',0.88,'person'],['C',0.84,'car'],['D',0.78,'person'],['E',0.72,'bike']],iou:{AB:.70,AC:.65,AD:.20,AE:.10,BC:.55,BD:.60,BE:.15,CD:.50,CE:.45,DE:.65},t:0.5},
+ {b:[['A',0.88,''],['B',0.80,'']],iou:{AB:.40},t:0.3}];
+let nk=0,aware=true,nBusy2=false;
+const CC={car:'#8fd3ff',person:'#ffd2c9',bike:'#e6f5c8','':'#e6f5c8'};
+const nIou=(a,b)=>{const P=NP[nk].iou;return P[a+b]??P[b+a]??0};
+const runNMS=()=>{const B=[...NP[nk].b].sort((x,y)=>y[1]-x[1]),th=+$('nmT').value,st={},log=[];B.forEach(b=>st[b[0]]='alive');
+ B.forEach((top,i)=>{if(st[top[0]]!=='alive')return;st[top[0]]='kept';log.push({k:'keep',a:top});
+  B.slice(i+1).forEach(o=>{if(st[o[0]]!=='alive')return;if(aware&&o[2]!==top[2]){log.push({k:'skip',a:top,b:o});return}const v=nIou(top[0],o[0]);const sup=v>th;if(sup)st[o[0]]='gone';log.push({k:sup?'sup':'ok',a:top,b:o,v})})});
+ return{B,st,log,th}};
+const nmCards=(st,hl=[])=>{$('nmCards').innerHTML=NP[nk].b.map(b=>{const s=st[b[0]]||'alive';return`<div style="border-radius:12px;padding:10px;text-align:center;background:${s==='gone'?'rgba(255,111,89,.15)':s==='kept'?'#e6f5c8':'#063a32'};color:${s==='kept'?'#00463c':'#fff'};${s==='gone'?'opacity:.45;text-decoration:line-through;':''}${hl.includes(b[0])?'outline:3px solid #fff;':''}"><div style="font:800 22px Inter Tight,sans-serif">${b[0]}</div><div>${b[1].toFixed(2)}</div>${b[2]?`<small style="color:${s==='kept'?'#00463c':CC[b[2]]}">${b[2]}</small>`:''}</div>`}).join('')};
+const nmShow=()=>{const{B,st,log,th}=runNMS(),P=NP[nk];$('nmTV').textContent=th.toFixed(2);
+ const N=P.b.map(b=>b[0]);$('nmMat').innerHTML='<thead><tr><th></th>'+N.map(n=>`<th>${n}</th>`).join('')+'</tr></thead><tbody>'+N.map(a=>`<tr><td><b>${a}</b></td>${N.map(b=>a===b?'<td>—</td>':`<td style="${nIou(a,b)>th?'color:#ff8b7a;font-weight:700':''}">${nIou(a,b).toFixed(2)}</td>`).join('')}</tr>`).join('')+'</tbody>';
+ nmCards(st);const kept=B.filter(b=>st[b[0]]==='kept').map(b=>b[0]);
+ $('nmV').textContent='Keep '+kept.join(', ');$('nmV').className='verdict';
+ $('nmSay').innerHTML=`Red IoUs are above ${th.toFixed(2)}. ${P.b.some(b=>b[2])?(aware?'Class-aware: only same-class pairs are compared.':'Class-agnostic: every pair is compared, even car vs person.'):'One class, so aware/agnostic give the same result.'}`;
+ const R=log.map(e=>e.k==='keep'?[`Keep ${e.a[0]}`,'highest surviving box',`score ${M(e.a[1].toFixed(2))}${e.a[2]?' ('+e.a[2]+')':''}`,'keep '+e.a[0],'Now compare it with every lower surviving box.']
+  :e.k==='skip'?[`${e.a[0]} vs ${e.b[0]}`,'different class',`${e.a[2]} vs ${e.b[2]}`,'skip','Class-aware: not compared.']
+  :[`${e.a[0]} vs ${e.b[0]}`,'IoU &gt; threshold?',`${M(e.v.toFixed(2))} ${e.k==='sup'?'&gt;':'≤'} ${th.toFixed(2)}`,e.k==='sup'?'suppress '+e.b[0]:'keep '+e.b[0]+' alive',e.k==='sup'?'Duplicate of '+e.a[0]+'.':'Not enough overlap: different object.']);
+ $('nmRows').innerHTML=R.map((r,i)=>row(r,i,i===R.length-1)).join('');return log};
+$('nmPlay').onclick=async()=>{if(nBusy2)return;nBusy2=true;const{st:fin,log}=runNMS(),st={};
+ for(const e of log){if(e.k==='keep')st[e.a[0]]='kept';if(e.k==='sup')st[e.b[0]]='gone';nmCards(st,e.b?[e.a[0],e.b[0]]:[e.a[0]]);
+  $('nmSay').innerHTML=e.k==='keep'?`Highest surviving box <b>${e.a[0]}</b> → keep.`:e.k==='skip'?`${e.a[0]} (${e.a[2]}) vs ${e.b[0]} (${e.b[2]}): different class → skip.`:`IoU(${e.a[0]}, ${e.b[0]}) = ${e.v.toFixed(2)} ${e.k==='sup'?'&gt;':'≤'} ${(+$('nmT').value).toFixed(2)} → ${e.k==='sup'?'<b>suppress '+e.b[0]+'</b>':'keep '+e.b[0]+' alive'}.`;
+  await wait(1100)}
+ nBusy2=false;nmShow()};
+$('nmT').addEventListener('input',nmShow);
+$('nmAware').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;aware=b.dataset.a==='1';$('nmAware').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));nmShow()});
+document.querySelectorAll('[data-np]').forEach(b=>b.onclick=()=>{nk=+b.dataset.np;$('nmT').value=NP[nk].t;nmShow()});
+nmShow();
+
+mkQuiz('quiz3',[
+ ['What does standard NMS use to compare overlapping boxes?',['IoU','The class name only','Box colour'],0,'IoU above the threshold → duplicate.'],
+ ['Box A has the higher score, IoU(A,B) = 0.40, threshold 0.30. What happens to B?',['Suppressed','Kept'],0,'0.40 > 0.30.'],
+ ['IoU(A,B) = 0.40, threshold 0.50. What happens to B?',['Suppressed','Kept'],1,'0.40 ≤ 0.50: not a duplicate.'],
+ ['What is the effect of lowering the NMS threshold?',['More aggressive suppression, fewer boxes','Fewer boxes suppressed','No effect'],0,'More pairs exceed a lower threshold.'],
+ ['How does class-aware NMS compare boxes?',['Only with boxes of the same class','With every box','Only with the top box overall'],0,'A dog box can\'t delete a cat box.'],
+ ['True or False: NMS keeps the lower-scoring box when its IoU with a higher-scoring box exceeds the threshold.',['True','False'],1,'The lower one is suppressed.'],
+ ['True or False: class-aware NMS allows boxes from different classes to suppress one another.',['True','False'],1,'That is class-agnostic NMS.']
+]);
+
+/* idea 4: loss */
+let lsC=1,lsB=1;
+const LT=[['Coordinate loss','x, y, √w, √h · weighted λ_coord = 5','obj && resp'],['Object confidence loss','push C toward the true IoU','obj && resp'],['No-object confidence loss','push C → 0 · weighted λ_noobj = 0.5','!obj'],['Class loss','class probabilities of the cell','obj']];
+const lsDraw=()=>{const obj=lsC===1,resp=lsB===1;
+ $('lsTerms').innerHTML=LT.map(([n,d,c])=>{const on=eval(c);return`<div style="border-radius:12px;padding:12px 14px;background:${on?'#e6f5c8':'#063a32'};color:${on?'#00463c':'#8fb5a9'}"><b style="font:700 17px Inter Tight,sans-serif">${on?'● ':'○ '}${n}</b><div style="font-size:14px">${d}</div></div>`}).join('');
+ $('lsBox').style.opacity=obj?1:.4;
+ $('lsSay').innerHTML=!obj?'Empty cell: only the <b>no-object</b> term, pushing both boxes\' confidence to 0.':resp?'Box 1 has the higher IoU → it is <b>responsible</b>: coordinate + object confidence + class.':'Box 2 is <b>not</b> responsible (lower IoU): no coordinate or object-confidence loss for it. The class loss still counts, because it belongs to the cell.';};
+$('lsCell').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;lsC=+b.dataset.c;$('lsCell').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));lsDraw()});
+$('lsBox').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||lsC===0)return;lsB=+b.dataset.b;$('lsBox').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));lsDraw()});
+lsDraw();
+{const sq=(t,p)=>(Math.sqrt(p)-Math.sqrt(t))**2;
+ $('sqRows').innerHTML=[['Small box','true w = 10, predicted 15','plain: (15 − 10)² = 25 · √: (√15 − √10)²','√ error = '+sq(10,15).toFixed(4),'Big error relative to its size.'],
+  ['Big box','true w = 100, predicted 105','plain: (105 − 100)² = 25 · √: (√105 − √100)²','√ error = '+sq(100,105).toFixed(4),'Same 5 px, tiny relative error.'],
+  ['Compare','plain vs √','plain: 25 vs 25 (same!)',`√: ${(sq(10,15)/sq(100,105)).toFixed(1)}× bigger`,'With √, the small-box mistake is punished more: that is the point.']].map((r,i)=>row(r,i,i===2)).join('');}
+
+mkQuiz('quiz4',[
+ ['When does YOLO coordinate loss apply?',['When the cell contains an object and the box is the responsible predictor','In every cell','Only in empty cells'],0,'Responsible = highest IoU with the truth.'],
+ ['Why is λ_noobj small (0.5)?',['Most cells are empty and would otherwise dominate the loss','Empty cells are more important','To make training slower'],0,'Down-weight the many empty cells.'],
+ ['Why does YOLO use √w and √h?',['So the same pixel error matters more for small boxes','To make the numbers positive','Because widths are negative'],0,'5 px on a 10 px box is much worse than on a 100 px box.'],
+ ['In an empty cell, which loss term is active?',['Only the no-object confidence loss','Coordinate loss','Class loss'],0,'Nothing to locate or classify.']
+]);
+
+const ideas=['The grid and the output tensor','IoU and confidence scores','Non-maximum suppression','The loss terms'];
+const NOW=3;$('road').innerHTML=ideas.map((t,i)=>i<=NOW?`<li class="${i===NOW?'now':''}"><a href="#${i?'idea'+(i+1):'top'}"><b>Idea ${i+1}${i===NOW?' · new':' · done'}</b>${t}</a></li>`:`<li><b>Idea ${i+1}</b>${t}</li>`).join('');
+}
+</script>
+</body>
+</html>

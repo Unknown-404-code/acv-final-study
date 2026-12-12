@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 9 CNN lab</title>
+<meta name="claude:search" content="An interactive study page for Chapter 9 of an applied computer vision course: convolutional neural networks. You toggle between a fully connected neuron and a convolution filter on a pixel grid, compare parameter counts, and work through output-size, parameter and pooling calculations step by step with quick-check questions. Deep green lab-panel look with lime highlights, built one idea at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday (study), lively but clear
+   IDEA a lab bench: an image grid you poke to see what each layer connects to
+   PICTURE the training loop as a ring of 4 stations with the weight's dial in the middle, running live
+   COLOUR deep green #00463c ground, white, lime #e6f5c8 for "active", coral #ff6f59 for error/loss
+   TYPE Inter Tight 800 display + Inter text
+   LAYOUT laptop: title row, then the ring (left, large) beside the readout panel; phone: title, ring as a list, readout */
+:root{color-scheme:light;--bg:light-dark(#ffffff,#0c1512);--ink:light-dark(#10201c,#e6eee9);--muted:light-dark(#4b5d57,#9cb0a8);--line:light-dark(#d5dfdb,#24322d);--panel:light-dark(#f2f7f4,#13201b);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--teal:light-dark(#00695a,#7fd6c2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:800;margin-bottom:12px}
+h3{font-size:20px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--g);color:#fff}
+.hero .sub{color:#cfe3da;font-size:18px;margin-top:10px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px;margin-bottom:28px}
+.chip{display:inline-block;background:var(--lime);color:var(--g);font-weight:700;border-radius:99px;padding:3px 12px;font-size:14px;margin-bottom:12px}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:stretch}
+.ring{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr auto;gap:14px;min-height:460px}
+.ring>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.st{position:relative;z-index:1;background:#0b5a4d;border:1.5px solid #2f7a6c;border-radius:14px;padding:12px 14px;transition:background .25s,color .25s,transform .25s}
+.st b{display:block;font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:17px}
+.st code{font:500 14px/1.4 ui-monospace,Menlo,monospace;color:#cfe3da;display:block;margin-top:2px}
+.st .v{font:700 20px "Inter Tight",Inter,system-ui,sans-serif;margin-top:6px;white-space:nowrap}
+.st.on{background:var(--lime);color:var(--g);border-color:var(--lime);transform:scale(1.04)}
+.st.on code{color:#185c4f}
+.s1{grid-column:2;grid-row:1}.s2{grid-column:3;grid-row:2;align-self:center}.s3{grid-column:2;grid-row:3}.s4{grid-column:1;grid-row:2;align-self:center}
+.core{grid-column:2;grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:1}
+.core svg{width:100%;max-width:200px;height:auto}
+.core .w{font:800 30px "Inter Tight",Inter,system-ui,sans-serif;white-space:nowrap}
+.core small{color:#cfe3da;font-size:14px}
+.panel{background:#0b5a4d;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.meter{font-size:15px}
+.meter .row{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.track{height:16px;border-radius:9px;background:#063a32;overflow:hidden;position:relative}
+.fill{height:100%;border-radius:9px;transition:width .45s}
+.target{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;right:0}
+.hist{display:flex;align-items:end;gap:4px;height:90px;border-bottom:1px solid #2f7a6c}
+.hist i{flex:1;background:var(--coral);border-radius:3px 3px 0 0;min-height:2px;transition:height .4s}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+button{font:600 16px Inter,sans-serif;border-radius:12px;padding:11px 18px;min-height:44px;cursor:pointer;border:2px solid transparent}
+.b1{background:var(--lime);color:var(--g)}.b1:hover{background:#fff}
+.b2{background:transparent;color:#fff;border-color:#4f8f82}.b2:hover{border-color:#fff}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.say{min-height:3.2em;font-size:15.5px;color:#e9f3ee;background:#063a32;border-radius:12px;padding:10px 12px}
+.say b{color:var(--lime)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.steps li::before{content:counter(s);font:800 30px/1 "Inter Tight",Inter,system-ui,sans-serif;color:var(--teal)}
+.steps p{margin:2px 0 0}
+.note{border-left:4px solid var(--coral);background:var(--panel);padding:12px 16px;border-radius:0 12px 12px 0;margin:16px 0}
+.net{display:flex;gap:10px;align-items:stretch;margin:16px 0 10px}
+.layer{flex:1;border-radius:14px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid var(--line);transition:background .3s,border-color .3s}
+.layer .dots{display:flex;flex-direction:column;gap:6px;align-items:center;flex:1;justify-content:center}
+.layer .dots i{width:16px;height:16px;border-radius:50%;background:var(--muted);transition:background .3s}
+.layer span{font-size:13px;text-align:center;line-height:1.25;color:var(--muted)}
+.layer em{font-style:normal;font:700 13px Inter;padding:2px 8px;border-radius:99px}
+.layer.train{border-color:var(--coral);background:color-mix(in srgb,var(--coral) 10%,transparent)}
+.layer.train .dots i{background:var(--coral)}.layer.train em{background:var(--coral);color:#fff}
+.layer.frozen{background:var(--panel)}
+.layer.frozen .dots i{background:var(--teal)}.layer.frozen em{background:var(--teal);color:var(--bg)}
+.toggle{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.toggle button{background:transparent;color:var(--ink);padding:9px 16px}
+.toggle button[aria-pressed=true]{background:var(--g);color:#fff}
+.bars .row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.bars .t{height:14px;background:var(--panel);border-radius:8px;overflow:hidden}
+.bars .t i{display:block;height:100%;background:var(--g);border-radius:8px;transition:width .5s}
+:root[data-theme=dark] .bars .t i{background:var(--teal)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bars .t i{background:var(--teal)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:16px}
+.quiz{background:var(--panel)}
+.q{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.q .opts{display:grid;gap:8px;margin-top:10px}
+.q .opts button{text-align:left;background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-weight:500}
+.q .opts button:hover:not(:disabled){border-color:var(--teal)}
+.q .opts button.ok{background:#d9f2dc;border-color:#2e8b47;color:#0f3d1c}
+.q .opts button.bad{background:#ffe1dc;border-color:var(--coral);color:#6b1a0e}
+.fb{margin-top:10px;font-size:15.5px}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:10px;list-style:none;padding:0;margin:14px 0 0}
+.road li{border:1.5px dashed var(--line);border-radius:12px;padding:10px 14px;color:var(--muted);font-size:15px}
+.road li.now{border:2px solid var(--g);color:var(--ink);background:var(--panel)}
+:root[data-theme=dark] .road li.now{border-color:var(--teal)}
+.road b{display:block;color:inherit}
+.road a{color:inherit;text-decoration:none;display:block}
+footer{font-size:14px;color:var(--muted)}
+.verdict{align-self:flex-start;background:var(--lime);color:var(--g);font:800 22px "Inter Tight",Inter,sans-serif;border-radius:12px;padding:6px 14px}
+.verdict.bad{background:var(--coral);color:#fff}
+.deg{display:block;margin:12px 4px 10px;font-size:16px}
+.deg span{display:block;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:#e6f5c8;height:32px}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig svg text{font:13px Inter,sans-serif;fill:#cfe3da;paint-order:stroke;stroke:#0b5a4d;stroke-width:4px}
+.bars2 .row{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0;font-size:14.5px}
+.bars2 .t{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}.bars2 .t i{display:block;height:100%;border-radius:6px}
+[hidden]{display:none!important}
+.hero .toggle button[aria-pressed=true]{background:var(--lime);color:var(--g)!important}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.cells i{aspect-ratio:1;border-radius:5px;background:#2f7a6c;transition:background .2s,transform .2s}
+.cells i.on{background:var(--lime);transform:scale(1.12)}.cells i.done{background:#5e9c8f}
+textarea{display:block;width:100%;margin-top:6px;font:15px ui-monospace,Menlo,monospace;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.wgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wgrid label{display:flex;flex-direction:column;gap:3px;font-size:14px;color:#cfe3da}
+.wgrid input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#063a32;color:#fff}
+.nn circle{transition:fill .3s}
+.cheat{background:var(--lime);color:var(--g);border-radius:14px;padding:12px 16px;font:700 18px/1.7 "Inter Tight",Inter,sans-serif}
+#bpTable td,#bpTable th{white-space:nowrap}#bpTable td.ch{color:var(--teal);font-weight:700}
+.exsteps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:e}
+.exsteps li{counter-increment:e;background:#0b5a4d;border-radius:12px;padding:10px 14px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.exsteps li::before{content:counter(e);font:800 20px "Inter Tight",Inter,sans-serif;color:var(--lime)}
+.exsteps .a{grid-column:2/-1;font-size:15px;color:#e9f3ee;background:#063a32;border-radius:9px;padding:8px 10px;display:none}
+.exsteps li.open .a{display:block}.exsteps li.open{outline:2px solid var(--lime)}
+.exsteps button{padding:6px 14px;min-height:36px;font-size:15px}
+.calc{background:var(--panel)}
+.calc .chip{background:var(--g);color:#fff}
+mark{background:color-mix(in srgb,var(--coral) 24%,transparent);color:inherit;border-radius:4px;padding:0 3px}
+.cgrid{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:28px;align-items:start;margin-top:18px}
+.inputs{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;position:sticky;top:12px}
+.inputs label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-weight:600}
+.inputs input{font:16px Inter,sans-serif;width:6.5em;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.lbl{font-weight:600;margin-bottom:6px}
+.b3{background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-size:15px;padding:8px 12px;min-height:40px}.b3:hover{border-color:var(--teal)}
+.crow{display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,1.3fr) auto;gap:6px 14px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.crow .n{font:800 26px/1 "Inter Tight",Inter,sans-serif;color:var(--teal);grid-row:span 2}
+.crow .fm{font-weight:600}
+.crow code,.when code{font:500 15px ui-monospace,Menlo,monospace}
+.crow .res{background:var(--g);color:#fff;font:700 17px "Inter Tight",Inter,sans-serif;border-radius:10px;padding:6px 12px;white-space:nowrap;justify-self:end}
+.crow .why{grid-column:2/-1;font-size:14px;color:var(--muted)}
+.crow.end{border-color:var(--teal);border-width:2px}
+.when{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:10px}
+.when div{background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--g);border-radius:12px;padding:14px}
+:root[data-theme=dark] .when div{border-top-color:var(--teal)}
+.when b{display:block;margin-bottom:6px}
+.when span{font-size:15px}
+details.sol{border-top:1px solid var(--line);padding:10px 0}
+details.sol summary{cursor:pointer;font-weight:600;color:var(--teal)}
+@media(max-width:820px){.lab,.grid2,.cgrid{grid-template-columns:minmax(0,1fr)}.inputs{position:static}}
+@media(max-width:600px){.crow{grid-template-columns:32px minmax(0,1fr)}.crow .n{grid-row:span 4}.crow .res{justify-self:start}.crow .why{grid-column:2}}
+@media(max-width:600px){
+ .ring{display:flex;flex-direction:column;min-height:0}.ring>svg{display:none}
+ .core{order:-1;flex-direction:row;gap:14px;justify-content:flex-start}.core svg{max-width:120px}
+ .bars .row{grid-template-columns:7em minmax(0,1fr) 4.6em;font-size:14px}
+ .net{gap:5px}.layer span{font-size:11.5px}
+ table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.grid8{display:grid;gap:3px;margin:0 auto;width:100%}
+.px{display:block;width:100%;aspect-ratio:1;padding:0;min-height:0;border:0;cursor:pointer;border-radius:4px;background:#2f7a6c;transition:background .2s,outline-color .2s;outline:2px solid transparent}
+.px.on{background:var(--lime)}.px.w{outline-color:var(--coral)}
+.big{font:800 clamp(30px,4.5vw,44px)/1 "Inter Tight",Inter,sans-serif;white-space:nowrap}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.cmp div{background:#063a32;border-radius:12px;padding:12px}
+.cmp small{display:block;color:#cfe3da;font-size:13.5px}
+.convrow{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,4fr);gap:14px;align-items:start}
+.lbl2{color:#cfe3da;font-size:14px;margin-bottom:6px}
+.mat{display:grid;gap:3px}
+.mat span{aspect-ratio:1;display:grid;place-items:center;border-radius:5px;background:#063a32;color:#fff;font:600 clamp(11px,1.4vw,15px) Inter,sans-serif;outline:2px solid transparent;cursor:default}
+.mat span.win{outline-color:var(--lime);background:#2f7a6c}
+.mat span.cur{outline-color:var(--lime)}
+#cvOut span{cursor:pointer}
+.b2[aria-pressed=true]{background:var(--lime);color:var(--g)}
+@media(max-width:600px){.convrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.convrow>div:first-child{grid-column:1/-1}}
+.strip{position:relative;display:grid;gap:3px;margin-top:6px}
+.strip span{aspect-ratio:1;border-radius:5px;background:#2f7a6c;display:grid;place-items:center;color:#cfe3da;font-size:12px}
+.strip span.pad{background:transparent;border:1.5px dashed #6fa89b}
+.strip span.left{background:#8a3b30}
+.strip .win{position:absolute;top:-5px;bottom:-5px;border:3px solid var(--lime);border-radius:8px;background:rgba(230,245,200,.18);transition:left .3s}
+.stops{position:relative;height:30px;margin-top:8px}
+.stops i{position:absolute;top:0;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--lime);color:var(--g);font:700 12px/22px Inter,sans-serif;text-align:center;font-style:normal}
+.sl4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;margin-top:8px}
+.sl4 label{color:#e9f3ee;font-size:15px}.sl4 b{color:var(--lime)}
+.fstack{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fstack .ch{display:grid;gap:2px;width:clamp(48px,9vw,84px)}
+.fstack .ch i{aspect-ratio:1;border-radius:2px}
+.fstack .plus{color:#fff;font:700 18px Inter,sans-serif}
+.fstack .bias{width:22px;height:22px;border-radius:50%;background:var(--coral)}
+.kstack{display:flex;flex-wrap:wrap;gap:5px}
+.kstack i{width:26px;height:26px;border-radius:5px;background:var(--lime);opacity:.85}
+.anet{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.anet button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;background:transparent;border:0;padding:4px;min-height:0;color:#cfe3da;font:500 12.5px Inter,sans-serif}
+.anet button i{display:block;border-radius:6px;background:#2f7a6c;border:2px solid #4f8f82}
+.anet button.pool i{background:#063a32;border-style:dashed}
+.anet button.fc i{background:#8a3b30;border-color:#ff6f59}
+.anet button[aria-pressed=true] i{background:var(--lime);border-color:var(--lime)}
+.anet button[aria-pressed=true]{color:#fff;font-weight:700}
+</style></head>
+<body>
+
+<header class="band hero" id="top">
+<div class="wrap">
+ <span class="chip">Chapter 9 · Idea 1 of 6 · S 5–13</span> <a class="chip" id="jump" href="#idea6" style="background:transparent;color:#e6f5c8;border:1.5px solid #e6f5c8;text-decoration:none">Jump to Idea 6 ↓</a>
+ <h1>Why not just use an MLP on images?</h1>
+ <p class="sub">Click any pixel neuron below. Compare how many pixels one neuron is wired to in an MLP versus a CNN, and how many weights that costs.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px">
+   <div class="toggle" role="group" aria-label="Network type" id="mtabs" style="background:#063a32;border-color:#2f7a6c;margin-bottom:14px">
+    <button data-m="mlp" aria-pressed="true" style="color:#fff">MLP neuron</button><button data-m="cnn" aria-pressed="false" style="color:#fff">CNN filter (3×3)</button>
+   </div>
+   <div class="grid8" id="g8" style="grid-template-columns:repeat(10,minmax(0,1fr));max-width:420px"></div>
+   <p style="color:#cfe3da;font-size:14px;margin:10px 0 0">A 10×10 grey image. Lime = pixels this one neuron looks at. <span id="g8note"></span></p>
+  </div>
+  <div class="panel">
+   <div class="cmp">
+    <div><small>Weights for ONE neuron</small><div class="big" id="w1">100</div></div>
+    <div><small>Different weight sets to learn</small><div class="big" id="w2">100</div></div>
+   </div>
+   <div class="say" id="mSay"></div>
+   <div class="note" style="background:#063a32;color:#e9f3ee;margin:0;border-left-color:var(--lime)"><b>Two ideas make a CNN:</b><br><b>Local connectivity:</b> each neuron sees a small patch.<br><b>Weight sharing:</b> the same small filter is reused at every position.</div>
+  </div>
+ </div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>What goes wrong with an MLP</h2>
+  <p><b>1. It flattens the image.</b> The 2D grid becomes one long list, so the network no longer knows which pixels are neighbours. Edges and shapes are all about neighbours.</p>
+  <p><b>2. The parameters explode.</b> Every pixel connects to every hidden neuron. A 285×350 colour image already has 299,250 inputs.</p>
+  <p><b>3. Nothing is reused.</b> An edge detector learned in the top-left corner has to be learned again for every other position.</p>
+ </div>
+ <div>
+  <h2>What a CNN does instead</h2>
+  <p><b>Local:</b> a filter looks at a small patch (e.g. 3×3), because nearby pixels are what matter.</p>
+  <p><b>Shared:</b> the same filter slides over the whole image, so an edge is found wherever it is.</p>
+  <p><b>Result:</b> far fewer parameters, and the count <b>does not depend on the image size</b>.</p>
+  <div class="note"><b>Big picture (S 8–12):</b> [CONV → ReLU → POOL] repeated → flatten → fully connected → softmax. Early layers find edges and colours, deeper layers find parts and whole objects.</div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>MLP layer vs conv layer: count the weights</h2>
+ <div class="cgrid">
+  <div class="inputs">
+   <label for="iH">Image height <input id="iH" type="number" value="285"></label>
+   <label for="iW">Image width <input id="iW" type="number" value="350"></label>
+   <label for="iC">Channels <input id="iC" type="number" value="3"></label>
+   <label for="iU">MLP hidden units <input id="iU" type="number" value="1000"></label>
+   <label for="iF">Conv filter size F <input id="iF" type="number" value="5"></label>
+   <label for="iK">Number of filters K <input id="iK" type="number" value="10"></label>
+   <div class="btns"><button class="b3" id="pSlide">Slide example</button><button class="b3" id="pPrac">Practice numbers</button></div>
+  </div>
+  <div id="prow"></div>
+ </div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Parameters of a fully connected layer"</b><span><code>inputs × units + units</code>, where inputs = H × W × C.</span></div>
+  <div><b>"Why are CNNs better for images?"</b><span>Local connectivity, weight sharing, keeps the 2D neighbourhood, far fewer parameters.</span></div>
+ </div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>32×32×3 image into an MLP layer with 100 units. Parameters?</summary>Inputs = 32 × 32 × 3 = 3072. Weights = 3072 × 100 = 307,200, + 100 biases = <b>307,300</b>. Ten 5×5 conv filters on the same image: (5·5·3 + 1) × 10 = <b>760</b>.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 2.</p>
+ <div id="quiz1"></div>
+ <h3 style="margin-top:24px">Your route through Chapter 9</h3>
+ <ul class="road" id="road"></ul>
+</div>
+</section>
+
+<section class="band hero" id="idea2">
+<div class="wrap">
+ <span class="chip">Chapter 9 · Idea 2 of 6 · S 14–24</span>
+ <h1>One filter slides, one feature map appears</h1>
+ <p class="sub">The image is dark on the left (1) and bright on the right (8). Pick a filter and press <b>Play</b>: at every position, multiply the 9 overlapping numbers, add them up, and write the result into the feature map.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px">
+   <div class="convrow">
+    <div><div class="lbl2">Input 6×6</div><div class="mat" id="cvIn" style="grid-template-columns:repeat(6,minmax(0,1fr))"></div></div>
+    <div><div class="lbl2">Filter 3×3</div><div class="mat" id="cvF" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div></div>
+    <div><div class="lbl2">Feature map 4×4</div><div class="mat" id="cvOut" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div></div>
+   </div>
+   <div class="btns" style="margin-top:14px"><button class="b2" data-f="v" aria-pressed="true">Vertical edge</button><button class="b2" data-f="h">Horizontal edge</button><button class="b2" data-f="b">Blur (sum)</button></div>
+  </div>
+  <div class="panel">
+   <div class="say" id="cvSum" style="font:500 15px/1.7 ui-monospace,Menlo,monospace"></div>
+   <div class="say" id="cvSay"></div>
+   <div class="btns"><button class="b1" id="cvNext">Next position</button><button class="b2" id="cvPlay">Play all 16</button></div>
+   <p style="color:#cfe3da;font-size:14px;margin:0">Tip: click any feature-map cell to jump to that position.</p>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>The rules of a conv layer</h2>
+  <p><b>One position = one number:</b> multiply the patch by the filter number by number, add everything, add the bias.</p>
+  <p><b>One filter = one 2D feature map</b> (also called an activation map). Big values = "my pattern is here".</p>
+  <p><b>K filters = K maps</b> stacked: the output depth is the number of filters.</p>
+ </div>
+ <div>
+  <h2>Colour images: the filter goes all the way through</h2>
+  <p>On an RGB image a "5×5 filter" is really <b>5×5×3</b>: it covers all 3 channels at once. At each position it multiplies 5·5·3 = <b>75</b> numbers, adds them and the bias, and still gives <b>one</b> number.</p>
+  <div class="note"><b>Exam line:</b> a filter is <b>local in space</b> (5×5) but <b>spans all input channels</b> (×3). Its depth always equals the input's depth.</div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>One position by hand</h2>
+ <div class="when">
+  <div><b>"Find the response / output value"</b><span>Multiply matching positions, add all products, add the bias.</span></div>
+  <div><b>"What does the sign mean?"</b><span>Big positive: the pattern matches. Big negative: the opposite pattern (e.g. the edge goes the other way). Zero: flat area, nothing to see.</span></div>
+  <div><b>"Output depth?"</b><span>Number of filters. The input depth only sets the filter's depth.</span></div>
+ </div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Patch [1 2; 3 4], filter [1 0; 0 −1]. Response? (Dr's site style)</summary>1·1 + 2·0 + 3·0 + 4·(−1) = <b>−3</b>. Negative: the bottom-right is brighter than the top-left.</details>
+  <details class="sol"><summary>b) Patch with rows [0 0 9], [0 0 9], [0 0 9]; vertical filter rows [1 0 −1]. Response?</summary>Each row: 0·1 + 0·0 + 9·(−1) = −9. Three rows: <b>−27</b>. A strong dark-to-bright vertical edge.</details>
+  <details class="sol"><summary>c) Six 5×5 filters on a 32×32×3 image. Multiplications per position? Output depth?</summary>5·5·3 = <b>75</b> multiplications (+ bias) per position, per filter. Six filters → <b>6</b> feature maps, so depth 6.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 3.</p>
+ <div id="quiz2"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea3">
+<div class="wrap">
+ <span class="chip">Chapter 9 · Idea 3 of 6 · S 25–41</span>
+ <h1>How big is the output? Count the stops</h1>
+ <p class="sub">One row of the image. The lime box is the filter. Each place it can stop gives one output pixel. Change N, F, S and P and count the stops.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px">
+   <div class="strip" id="osStrip"></div>
+   <div class="stops" id="osStops"></div>
+   <div class="sl4">
+    <label>N (input) <b id="osNv"></b><input type="range" id="osN" min="4" max="16" value="7"></label>
+    <label>F (filter) <b id="osFv"></b><input type="range" id="osF" min="1" max="7" value="3"></label>
+    <label>S (stride) <b id="osSv"></b><input type="range" id="osS" min="1" max="4" value="2"></label>
+    <label>P (padding) <b id="osPv"></b><input type="range" id="osP" min="0" max="3" value="0"></label>
+   </div>
+  </div>
+  <div class="panel">
+   <div class="verdict" id="osV">Fits</div>
+   <div class="big" id="osOut" style="white-space:normal"></div>
+   <div class="say" id="osSay"></div>
+   <div class="btns"><button class="b1" id="osPlay">Slide the filter</button></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>The formula, and why</h2>
+  <p style="font:800 clamp(24px,3.4vw,34px)/1.3 'Inter Tight',Inter,sans-serif">Output = (N − F + 2P) / S + 1</p>
+  <p><b>N + 2P</b> is the row length after padding. <b>− F</b>: the filter's first stop already uses F cells, so that's the room left to move. <b>÷ S</b>: how many jumps fit in that room. <b>+ 1</b>: count the starting stop too.</p>
+  <p><b>Output depth</b> = number of filters K (from Idea 2).</p>
+ </div>
+ <div>
+  <h2>Stride and padding</h2>
+  <p><b>Stride S:</b> how far the filter jumps. Bigger stride → smaller output (S = 2 roughly halves it).</p>
+  <p><b>Padding P:</b> a border of zeros around the image. It keeps the border pixels in play and lets you control the size.</p>
+  <p><b>"Same" size</b> (output = input) with S = 1: <b>P = (F − 1) / 2</b>. So F = 3 → P = 1, F = 5 → P = 2, F = 7 → P = 3.</p>
+  <div class="note"><b>Doesn't fit:</b> if (N − F + 2P)/S is not a whole number, that stride doesn't fit (slide 36: N = 7, F = 3, S = 3 → 4/3 ✗). If a question forces it anyway, round <b>down</b>: the last partial stop is dropped.</div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Output volume, step by step</h2>
+ <div class="cgrid">
+  <div class="inputs">
+   <label for="oN">Input size N <input id="oN" type="number" value="32"></label>
+   <label for="oF">Filter size F <input id="oF" type="number" value="5"></label>
+   <label for="oP">Padding P <input id="oP" type="number" value="0"></label>
+   <label for="oS">Stride S <input id="oS" type="number" value="1"></label>
+   <label for="oK">Filters K <input id="oK" type="number" value="6"></label>
+   <div class="btns">
+    <button class="b3" data-o="32,5,0,1,6">32, F5 ×6</button><button class="b3" data-o="7,3,0,2,1">7, F3, S2</button><button class="b3" data-o="7,3,0,3,1">7, F3, S3</button><button class="b3" data-o="9,3,1,1,1">9, F3, P1</button><button class="b3" data-o="227,11,0,4,96">AlexNet conv1</button>
+   </div>
+  </div>
+  <div id="orows"></div>
+ </div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Output size / volume?"</b><span><code>(N − F + 2P)/S + 1</code> for width (and height), depth = K.</span></div>
+  <div><b>"What padding keeps the size?"</b><span><code>P = (F − 1)/2</code>, with S = 1.</span></div>
+  <div><b>"Layer after layer"</b><span>Feed each output in as the next N. The new filter depth = previous K.</span></div>
+  <div><b>"No padding" / "valid"</b><span>P = 0. Output shrinks by F − 1.</span></div>
+ </div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) 32×32×3, six 5×5 filters, S = 1, P = 0. Then sixteen 5×5 filters on that. Both outputs?</summary>(32 − 5)/1 + 1 = 28 → <b>28×28×6</b>. Next: (28 − 5)/1 + 1 = 24 → <b>24×24×16</b> (those filters are 5×5×6).</details>
+  <details class="sol"><summary>b) 32×32, F = 5, S = 3, P = 0</summary>(32 − 5)/3 + 1 = 27/3 + 1 = <b>10</b>.</details>
+  <details class="sol"><summary>c) Which P keeps 28×28 the same with a 7×7 filter, S = 1?</summary>P = (7 − 1)/2 = <b>3</b>. Check: (28 − 7 + 6)/1 + 1 = 28 ✓</details>
+  <details class="sol"><summary>d) 64×64×3, sixteen 5×5 filters, S = 2, P = 0</summary>(64 − 5)/2 + 1 = 29.5 + 1 → doesn't divide evenly; rounding down gives <b>30×30×16</b>.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 4.</p>
+ <div id="quiz3"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea4">
+<div class="wrap">
+ <span class="chip">Chapter 9 · Idea 4 of 6 · S 26–34</span>
+ <h1>Count the weights: (F·F·C + 1) · K</h1>
+ <p class="sub">Each filter is an F×F block <b>through all C input channels</b>, plus one bias. Then you have K of them. Move N and S too, and notice the count doesn't change.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px">
+   <div class="lbl2">One filter: <span id="pfLab"></span></div>
+   <div class="fstack" id="pfOne"></div>
+   <div class="lbl2" style="margin-top:12px">× K filters</div>
+   <div class="kstack" id="pfK"></div>
+   <div class="sl4">
+    <label>F (filter) <b id="pfFv"></b><input type="range" id="pfF" min="1" max="7" step="2" value="5"></label>
+    <label>C (input channels) <b id="pfCv"></b><input type="range" id="pfC" min="1" max="6" value="3"></label>
+    <label>K (filters) <b id="pfKv"></b><input type="range" id="pfKr" min="1" max="16" value="10"></label>
+    <label>N (image size) <b id="pfNv"></b><input type="range" id="pfN" min="8" max="256" step="8" value="32"></label>
+    <label>S (stride) <b id="pfSv"></b><input type="range" id="pfS" min="1" max="4" value="1"></label>
+   </div>
+  </div>
+  <div class="panel">
+   <div class="big" id="pfTot"></div>
+   <div class="say" id="pfSum" style="font:500 15px/1.7 ui-monospace,Menlo,monospace"></div>
+   <div class="say" id="pfSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Parameters, step by step</h2>
+ <div class="cgrid">
+  <div class="inputs">
+   <label for="qF">Filter size F <input id="qF" type="number" value="5"></label>
+   <label for="qC">Input channels C <input id="qC" type="number" value="3"></label>
+   <label for="qK">Filters K <input id="qK" type="number" value="10"></label>
+   <div class="btns">
+    <button class="b3" data-q="5,3,10">10 × 5×5 on RGB</button><button class="b3" data-q="5,3,5">5 × 5×5 on RGB</button><button class="b3" data-q="3,16,32">32 × 3×3 on 16</button><button class="b3" data-q="11,3,96">AlexNet conv1</button>
+   </div>
+  </div>
+  <div id="qrows"></div>
+ </div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"How many parameters in this conv layer?"</b><span><code>(F × F × C + 1) × K</code>. The +1 is the bias, one per filter.</span></div>
+  <div><b>"Without biases" / "weights only"</b><span><code>F × F × C × K</code>.</span></div>
+  <div><b>Where does C come from?</b><span>The input's depth: 3 for RGB, or the previous layer's number of filters.</span></div>
+  <div><b>Pooling layer?</b><span><b>0</b> parameters. Nothing to learn.</span></div>
+ </div>
+ <div class="note"><b>The doctor's favourite trap:</b> stride, padding and image size <b>do not</b> change the parameter count. They change the output size only.</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Ten 3×3 filters on a 3-channel input</summary>(3·3·3 + 1) × 10 = 28 × 10 = <b>280</b></details>
+  <details class="sol"><summary>b) 32×32×3 → six 5×5 filters → sixteen 5×5 filters. Parameters of each layer?</summary>Layer 1: (5·5·3 + 1) × 6 = <b>456</b>. Layer 2 sees depth 6, so its filters are 5×5×6: (5·5·6 + 1) × 16 = <b>2416</b>.</details>
+  <details class="sol"><summary>c) Eight 5×5 filters on 32×32×3, stride 1 vs stride 3. Parameters?</summary>Same for both: (5·5·3 + 1) × 8 = <b>608</b>. Only the output size changes (28×28 vs 10×10).</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 5.</p>
+ <div id="quiz4"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea5">
+<div class="wrap">
+ <span class="chip">Chapter 9 · Idea 5 of 6 · S 42–44</span>
+ <h1>Pooling: shrink the map, keep the signal</h1>
+ <p class="sub">2×2 pooling with stride 2: cut the map into 2×2 blocks and keep <b>one number</b> per block, either the biggest (max) or the average.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px">
+   <div class="convrow" style="grid-template-columns:minmax(0,4fr) minmax(0,1fr) minmax(0,2.4fr);align-items:center">
+    <div><div class="lbl2">Feature map 4×4</div><div class="mat" id="plIn" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div></div>
+    <div style="color:var(--lime);font:800 28px Inter,sans-serif;text-align:center">→</div>
+    <div><div class="lbl2">Pooled 2×2</div><div class="mat" id="plOut" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div></div>
+   </div>
+   <div class="btns" style="margin-top:14px"><button class="b2" data-pm="max" aria-pressed="true">Max pooling</button><button class="b2" data-pm="avg" aria-pressed="false">Average pooling</button></div>
+   <div class="btns" style="margin-top:8px"><button class="b3" data-pg="0">Slide example</button><button class="b3" data-pg="1">Practice grid</button></div>
+  </div>
+  <div class="panel">
+   <div class="say" id="plSum" style="font:500 15.5px/1.8 ui-monospace,Menlo,monospace"></div>
+   <div class="btns"><button class="b1" id="plPlay">Play block by block</button></div>
+   <div class="note" style="background:#063a32;color:#e9f3ee;margin:0;border-left-color:var(--lime)"><b>Per channel:</b> pooling runs on each feature map on its own. 28×28×6 → 14×14×<b>6</b>. Depth never changes.</div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Why pool?</h2>
+  <p><b>Smaller maps:</b> 2×2, stride 2 cuts width and height in half, so 4× less work for the next layers.</p>
+  <p><b>Keeps "is the feature here?":</b> max pooling keeps the strongest response in each area.</p>
+  <p><b>A bit of shift tolerance:</b> move the feature by one pixel and the max often stays the same.</p>
+  <p><b>Cost:</b> you lose the exact position inside each block.</p>
+ </div>
+ <div>
+  <h2>Facts the exam checks</h2>
+  <div class="scroll"><table>
+   <tbody>
+    <tr><td>Parameters</td><td><b>0</b>, nothing is learned</td></tr>
+    <tr><td>Depth</td><td>Unchanged (per channel)</td></tr>
+    <tr><td>Output size</td><td>Same formula: (N − F)/S + 1</td></tr>
+    <tr><td>2×2, S = 2</td><td>Halves width and height</td></tr>
+    <tr><td>AlexNet pool: 3×3, S = 2</td><td>Overlapping: 55 → 27</td></tr>
+   </tbody></table></div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Pooling by hand</h2>
+ <div class="when">
+  <div><b>"Apply 2×2 max pooling"</b><span>Split into 2×2 blocks (top-left, top-right, bottom-left, bottom-right). Write the biggest of each.</span></div>
+  <div><b>"Average pooling"</b><span>Add the 4 numbers, divide by 4.</span></div>
+  <div><b>"Output size after pooling"</b><span><code>(N − F)/S + 1</code>, depth unchanged. 32×32×16 → 16×16×16.</span></div>
+ </div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Max and average pool the slide grid: rows [1 1 2 4], [5 6 7 8], [3 2 1 0], [1 1 3 4]</summary>Max: <b>[[6, 8], [3, 4]]</b>. Average: (1+1+5+6)/4 = 3.25, (2+4+7+8)/4 = 5.25, (3+2+1+1)/4 = 1.75, (1+0+3+4)/4 = 2 → <b>[[3.25, 5.25], [1.75, 2]]</b>.</details>
+  <details class="sol"><summary>b) Max pool rows [1 5 2 4], [3 7 0 6], [8 2 9 1], [4 3 5 0]</summary>{1,5,3,7} → 7 · {2,4,0,6} → 6 · {8,2,4,3} → 8 · {9,1,5,0} → 9 → <b>[[7, 6], [8, 9]]</b></details>
+  <details class="sol"><summary>c) AlexNet: 55×55×96 → 3×3 max pool, stride 2. Output?</summary>(55 − 3)/2 + 1 = 26 + 1 = <b>27×27×96</b>, with 0 parameters.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 6.</p>
+ <div id="quiz5"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea6">
+<div class="wrap">
+ <span class="chip">Chapter 9 · Idea 6 of 6 · S 45–57</span>
+ <h1>AlexNet, layer by layer</h1>
+ <p class="sub">The 2012 ImageNet winner (15.4% error vs 26.2% for the next best). Click any layer: its size comes from the same formula as Idea 3, its parameters from Idea 4.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px"><div class="anet" id="anet"></div></div>
+  <div class="panel">
+   <div class="verdict" id="axName">CONV1</div>
+   <div class="say" id="axCalc" style="font:500 15.5px/1.8 ui-monospace,Menlo,monospace"></div>
+   <div class="say" id="axSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Receptive field</h2>
+  <p>The <b>receptive field</b> of a neuron = the region of the <b>input image</b> that can affect it.</p>
+  <p>Layer 1 with 3×3 filters: each output sees 3×3 pixels. A layer-2 neuron sees 3×3 layer-1 outputs, and each of those sees 3×3 pixels, so together they cover <b>5×5</b>.</p>
+  <p style="font:700 20px 'Inter Tight',Inter,sans-serif">Stride 1: RF = 1 + L × (F − 1)</p>
+  <p>Two 3×3 layers → 5×5. Three 3×3 layers → 7×7. Stacking small filters sees as much as one big filter, with fewer parameters and more non-linearity.</p>
+ </div>
+ <div>
+  <h2>Batch normalization</h2>
+  <p>For each channel, over the mini-batch: <b>subtract the mean, divide by the standard deviation</b>, then scale and shift with learned γ and β.</p>
+  <p>Example: activations 2, 4, 6, 8 → mean 5, std √5 ≈ 2.236 → about −1.34, −0.45, 0.45, 1.34 (mean 0, variance 1).</p>
+  <p><b>Why:</b> keeps each layer's inputs in a steady range, so training is faster and more stable and can use a higher learning rate.</p>
+  <h2 style="margin-top:20px">What the filters learn</h2>
+  <p><b>First layers:</b> edges, colour blobs (like Gabor filters, but learned). <b>Deeper layers:</b> textures, parts, then whole objects (faces, wheels).</p>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Your turn</h2>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Receptive field of a neuron after three stacked 3×3 conv layers, stride 1?</summary>1 + 3 × (3 − 1) = <b>7×7</b></details>
+  <details class="sol"><summary>b) AlexNet CONV1 output and parameters</summary>(227 − 11)/4 + 1 = <b>55</b> → 55×55×96. Weights 11·11·3·96 = 34,848 (the slide says "35K"); with 96 biases = <b>34,944</b>.</details>
+  <details class="sol"><summary>c) After CONV5 (13×13×256), POOL3 is 3×3, stride 2. Output and parameters?</summary>(13 − 3)/2 + 1 = <b>6</b> → 6×6×256, <b>0</b> parameters. Flattened: 6·6·256 = 9,216 inputs to FC6.</details>
+ </div>
+ <h3 style="margin-top:24px">AlexNet vs LeNet: what changed</h3>
+ <div class="when">
+  <div><b>Deeper</b><span>5 conv + 3 FC layers, 1000 classes.</span></div>
+  <div><b>ReLU</b><span>Instead of sigmoid/tanh: trains much faster.</span></div>
+  <div><b>Dropout + augmentation</b><span>To fight overfitting (Ch 8 Idea 2).</span></div>
+  <div><b>GPUs + ImageNet</b><span>Big data, trained on 2 GPUs (split in two streams).</span></div>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <div id="quiz6"></div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+ <h2>Chapter 9 on one screen</h2>
+ <div class="scroll"><table>
+  <thead><tr><th>Question says…</th><th>You do…</th></tr></thead>
+  <tbody>
+   <tr><td>"Why CNNs for images?"</td><td>Local connectivity + weight sharing; keeps 2D structure; far fewer parameters.</td></tr>
+   <tr><td>"Response of the filter at this patch"</td><td>Multiply matching numbers, add them, add the bias.</td></tr>
+   <tr><td>"Output size / volume"</td><td>(N − F + 2P)/S + 1, depth = K. "Same" padding: P = (F − 1)/2.</td></tr>
+   <tr><td>"Number of parameters"</td><td>(F·F·C + 1)·K. Stride, padding and image size don't matter.</td></tr>
+   <tr><td>"Apply 2×2 max / average pooling"</td><td>Max or mean of each block. 0 parameters, depth unchanged.</td></tr>
+   <tr><td>"Receptive field after L layers"</td><td>1 + L(F − 1) with stride 1.</td></tr>
+   <tr><td>"Batch normalization"</td><td>Normalise per channel with mini-batch mean and std; then γ, β.</td></tr>
+   <tr><td>"AlexNet"</td><td>2012, 227×227×3 → 55 → 27 → 27 → 13 → 13 → 6 → FC 4096, 4096, 1000.</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap"><a href="index.html">← Exam questions solved</a> · Made for my own revision of CSBP441 Chapter 9 (LN_09). Slide numbers follow the lecture file. Trust the slides and the doctor if anything differs.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const wait=ms=>new Promise(r=>setTimeout(r,matchMedia('(prefers-reduced-motion: reduce)').matches?0:ms));
+const n4=v=>(v<0?'−':'')+Math.abs(v).toFixed(4);
+const p=v=>v<0?'('+n4(v)+')':n4(v);
+const M=s=>`<mark>${s}</mark>`;
+const fmt=v=>Math.round(v).toLocaleString('en-US');
+const row=(r,i,last)=>`<div class="crow${last?' end':''}"><span class="n">${i+1}</span><span class="fm">${r[0]}<br><code>${r[1]}</code></span><code>${r[2]}</code><span class="res">${r[3]}</span><span class="why">${r[4]}</span></div>`;
+const mkQuiz=(id,Q)=>{
+ $(id).innerHTML=Q.map((q,i)=>`<div class="q" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button data-j="${j}">${String.fromCharCode(65+j)}. ${o}</button>`).join('')}</div><div class="fb" aria-live="polite"></div></div>`).join('');
+ $(id).addEventListener('click',e=>{const b=e.target.closest('.opts button');if(!b)return;const box=b.closest('.q'),q=Q[box.dataset.i],j=+b.dataset.j;
+  box.querySelectorAll('.opts button').forEach(x=>{x.disabled=true;if(+x.dataset.j===q[2])x.classList.add('ok')});if(j!==q[2])b.classList.add('bad');
+  box.querySelector('.fb').innerHTML=(j===q[2]?'<b style="color:#2e8b47">✓ Correct.</b> ':'<b style="color:var(--coral)">✗ Not quite.</b> ')+q[3];});
+};
+
+/* idea 1: MLP vs CNN connectivity */
+let mode='mlp',sel=44;
+const g=$('g8');g.innerHTML='<button class="px" aria-label="pixel"></button>'.repeat(100);
+const cells=[...g.children];
+const paint=()=>{const r=Math.floor(sel/10),c=sel%10;
+ cells.forEach((el,i)=>{const rr=Math.floor(i/10),cc=i%10,inP=Math.abs(rr-r)<=1&&Math.abs(cc-c)<=1;el.className='px'+((mode==='mlp'||inP)?' on':'')+(i===sel?' w':'')});
+ const edge=r===0||r===9||c===0||c===9;
+ if(mode==='mlp'){$('w1').textContent='100';$('w2').textContent='100 × units';$('mSay').innerHTML='<b>MLP:</b> this neuron is wired to <b>all 100 pixels</b>, each with its own weight. Every other neuron has its own 100 weights too. Make the image 224×224×3 and it\'s 150,528 weights <b>per neuron</b>.';$('g8note').textContent=''}
+ else{$('w1').textContent='9';$('w2').textContent='9';$('mSay').innerHTML=`<b>CNN:</b> this output only sees the <b>3×3 patch</b> around it: 9 weights (+1 bias). Click another pixel: the patch moves but it is the <b>same 9 weights</b>. One filter, reused everywhere.`;$('g8note').textContent=edge?'On the border the patch hangs off the edge: that is what padding (Idea 3) is for.':''}};
+cells.forEach((el,i)=>el.onclick=()=>{sel=i;paint()});
+document.querySelectorAll('#mtabs button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('#mtabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));paint()});
+paint();
+
+/* idea 1: parameter calculator */
+const pcalc=()=>{const H=+$('iH').value||0,W=+$('iW').value||0,C=+$('iC').value||0,U=+$('iU').value||0,F=+$('iF').value||0,K=+$('iK').value||0;
+ const inp=H*W*C,mlp=inp*U+U,conv=(F*F*C+1)*K;
+ const R=[['Inputs after flattening','H × W × C',`${M(H)} × ${M(W)} × ${M(C)}`,fmt(inp),'Every pixel value of every channel becomes one input.'],
+  ['MLP layer','inputs × units + units',`${fmt(inp)} × ${M(U)} + ${M(U)}`,fmt(mlp),'One weight per (input, unit) pair, plus one bias per unit.'],
+  ['Conv layer','(F × F × C + 1) × K',`(${M(F)}×${M(F)}×${M(C)} + 1) × ${M(K)}`,fmt(conv),'Each filter: F×F×C weights + 1 bias. No H or W anywhere!'],
+  ['How many times more','MLP ÷ conv',`${fmt(mlp)} ÷ ${fmt(conv)}`,conv?fmt(mlp/conv)+'×':'—','That is the saving from local connectivity + weight sharing.']];
+ $('prow').innerHTML=R.map((r,i)=>row(r,i,i===3)).join('')};
+['iH','iW','iC','iU','iF','iK'].forEach(i=>$(i).addEventListener('input',pcalc));
+const ps=(a)=>{['iH','iW','iC','iU','iF','iK'].forEach((k,i)=>$(k).value=a[i]);pcalc()};
+$('pSlide').onclick=()=>ps([285,350,3,1000,5,10]);$('pPrac').onclick=()=>ps([32,32,3,100,5,10]);
+pcalc();
+
+mkQuiz('quiz1',[
+ ['Why are CNNs generally better suited than fully connected networks for images?',['They use local connectivity and weight sharing','They have no parameters','They only work on grey images'],0,'Small local filters reused everywhere: far fewer parameters, and the neighbourhood structure is kept.'],
+ ['True or False: a fully connected layer naturally preserves the 2D neighbourhood structure of an image.',['True','False'],1,'It flattens the image into a list, so which pixels were neighbours is lost.'],
+ ['A 100×100×3 image feeds an MLP layer of 50 units. How many weights (no biases)?',['15,000','1,500,000','30,000'],1,'100 × 100 × 3 = 30,000 inputs × 50 units = 1,500,000.'],
+ ['Doubling the image width and height changes a conv layer\'s parameter count by…',['×4','×2','nothing'],2,'(F·F·C + 1)·K has no H or W in it. Only the MLP count grows.']
+]);
+
+/* idea 2: convolution */
+const IMG=[...Array(6)].map(()=>[1,1,1,8,8,8]);
+const FIL={v:[[1,0,-1],[1,0,-1],[1,0,-1]],h:[[1,1,1],[0,0,0],[-1,-1,-1]],b:[[1,1,1],[1,1,1],[1,1,1]]};
+let fk='v',pos=-1,done=new Set(),cvBusy=false;
+const conv=(r,c)=>{let t=0;for(let i=0;i<3;i++)for(let j=0;j<3;j++)t+=IMG[r+i][c+j]*FIL[fk][i][j];return t};
+const col=v=>{const m=fk==='b'?72:21,a=Math.min(1,Math.abs(v)/m);return v>0?`rgba(230,245,200,${0.15+0.8*a})`:v<0?`rgba(255,111,89,${0.15+0.8*a})`:'#063a32'};
+const cvDraw=()=>{const r=pos>=0?Math.floor(pos/4):-9,c=pos>=0?pos%4:-9;
+ $('cvIn').innerHTML=IMG.flat().map((v,i)=>{const rr=Math.floor(i/6),cc=i%6,w=rr>=r&&rr<r+3&&cc>=c&&cc<c+3;return`<span class="${w?'win':''}">${v}</span>`}).join('');
+ $('cvF').innerHTML=FIL[fk].flat().map(v=>`<span style="background:${v>0?'#2f7a6c':v<0?'#8a3b30':'#063a32'}">${v}</span>`).join('');
+ $('cvOut').innerHTML=[...Array(16)].map((_,i)=>{const v=conv(Math.floor(i/4),i%4),sh=done.has(i);return`<span data-i="${i}" class="${i===pos?'cur':''}" style="${sh?'background:'+col(v)+';color:'+(v>0&&Math.abs(v)>8?'#00463c':'#fff'):''}">${sh?v:''}</span>`}).join('');
+ if(pos<0){$('cvSum').innerHTML='Press <b>Next position</b> to start at the top-left.';$('cvSay').innerHTML=fk==='v'?'<b>Vertical edge filter:</b> +1 on the left column, −1 on the right. It asks: "is the left brighter than the right?"':fk==='h'?'<b>Horizontal edge filter:</b> +1 on top, −1 at the bottom. It asks: "is the top brighter than the bottom?"':'<b>Blur (sum):</b> all ones. It just adds up the patch (divide by 9 for the average).';return}
+ const prods=[];for(let i=0;i<3;i++){const t=[];for(let j=0;j<3;j++)t.push(`${IMG[r+i][c+j]}·${FIL[fk][i][j]<0?'('+FIL[fk][i][j]+')':FIL[fk][i][j]}`);prods.push(t.join(' + '))}
+ const v=conv(r,c);
+ $('cvSum').innerHTML=prods.join('<br>+ ')+`<br>= <b style="color:#e6f5c8;font-size:18px">${v}</b>`;
+ $('cvSay').innerHTML=fk==='h'?'Top row and bottom row are the same, so they cancel: <b>0</b>. There is no horizontal edge anywhere in this image.':fk==='b'?(v>40?'Bright area → big sum.':'Dark area → small sum.')+' Blur just averages the neighbourhood.':v===0?'The patch is flat (all the same brightness): left minus right = <b>0</b>. Nothing to detect.':'The patch sits on the edge: left (1) minus right (8) in every row → <b>'+v+'</b>. Negative because it goes dark → bright; a bright → dark edge would give +21.';};
+const cvStep=i=>{pos=i;done.add(i);cvDraw()};
+$('cvNext').onclick=()=>{if(!cvBusy)cvStep((pos+1)%16)};
+$('cvPlay').onclick=async()=>{if(cvBusy)return;cvBusy=true;done.clear();for(let i=0;i<16;i++){cvStep(i);await wait(450)}cvBusy=false};
+$('cvOut').addEventListener('click',e=>{const t=e.target.closest('[data-i]');if(t&&!cvBusy)cvStep(+t.dataset.i)});
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{if(cvBusy)return;fk=b.dataset.f;document.querySelectorAll('[data-f]').forEach(x=>x.setAttribute('aria-pressed',x===b));done=new Set([...Array(16).keys()]);pos=5;cvDraw()});
+done=new Set([...Array(16).keys()]);pos=5;cvDraw();
+
+mkQuiz('quiz2',[
+ ['A convolution filter that spans all input channels produces…',['one 2D feature map','one map per input channel','a single number for the whole image'],0,'Each position gives one number (sum over all channels), so one filter → one 2D activation map.'],
+ ['True or False: a CNN filter is local in space but spans all input channels.',['True','False'],0,'Small width × height, full depth: e.g. 5×5×3 on an RGB image.'],
+ ['True or False: adding more filters changes the number of output channels.',['True','False'],0,'Output depth = number of filters K.'],
+ ['A 3×3 filter on a 3-channel input: how many weights in one filter (no bias)?',['9','27','3'],1,'3 × 3 × 3 = 27. The filter goes through all 3 channels.']
+]);
+
+/* idea 3: output size strip */
+let osPos=0,osBusy=false;
+const osGet=()=>{let N=+$('osN').value,F=+$('osF').value,S=+$('osS').value,P=+$('osP').value;if(F>N+2*P){F=N+2*P;$('osF').value=F}return{N,F,S,P}};
+const osDraw=()=>{const{N,F,S,P}=osGet(),T=N+2*P,room=T-F,k=Math.floor(room/S)+1,fits=room%S===0,last=(k-1)*S+F;
+ ['N','F','S','P'].forEach(x=>$('os'+x+'v').textContent=osGet()[x]);
+ const st=$('osStrip');st.style.gridTemplateColumns=`repeat(${T},minmax(0,1fr))`;
+ st.innerHTML=[...Array(T)].map((_,i)=>{const pad=i<P||i>=P+N;return`<span class="${pad?'pad':''}${!pad&&i>=last?' left':''}">${pad?'0':''}</span>`}).join('')+`<div class="win" style="left:calc(${osPos*S/T*100}% - 3px);width:calc(${F/T*100}% + 3px)"></div>`;
+ $('osStops').innerHTML=[...Array(k)].map((_,i)=>`<i style="left:${(i*S+F/2)/T*100}%">${i+1}</i>`).join('');
+ $('osV').textContent=fits?'Fits':'Doesn\'t fit';$('osV').className='verdict '+(fits?'':'bad');
+ $('osOut').innerHTML=`(${N} − ${F} + ${2*P}) / ${S} + 1 = ${fits?k:(room/S+1).toFixed(2)}`;
+ $('osSay').innerHTML=fits?`The filter stops <b>${k}</b> times → output width <b>${k}</b>.${P&&k===N?' Same size as the input: that\'s "same" padding.':''}`:`${room} ÷ ${S} is not a whole number: the red cells are never fully covered. The stride doesn't fit; rounding down gives <b>${k}</b>.`;};
+['osN','osF','osS','osP'].forEach(i=>$(i).addEventListener('input',()=>{osPos=0;osDraw()}));
+$('osPlay').onclick=async()=>{if(osBusy)return;osBusy=true;const{N,F,S,P}=osGet(),k=Math.floor((N+2*P-F)/S)+1;for(osPos=0;osPos<k;osPos++){osDraw();await wait(550)}osPos=0;osBusy=false;osDraw()};
+osDraw();
+
+/* idea 3: output volume calculator */
+const ocalc=()=>{const N=+$('oN').value||0,F=+$('oF').value||0,P=+$('oP').value||0,S=+$('oS').value||1,K=+$('oK').value||0;
+ const room=N-F+2*P,q=room/S,ok=Number.isInteger(q),o=Math.floor(q)+1;
+ const R=[['Room to move','N − F + 2P',`${M(N)} − ${M(F)} + 2×${M(P)}`,String(room),'Padded length minus the space the first stop takes.'],
+  ['Divide by the stride','÷ S',`${room} ÷ ${M(S)}`,ok?String(q):q.toFixed(2)+' ✗',ok?'Whole number: the stride fits.':'Not whole: the stride doesn\'t fit (slides). If forced, round down.'],
+  ['Add the first stop','+ 1',`${ok?q:Math.floor(q)} + 1`,o+' × '+o,'Same for height when the image and filter are square.'],
+  ['Output volume','width × height × K',`${o} × ${o} × ${M(K)}`,`${o}×${o}×${K}`,'Depth = number of filters.']];
+ $('orows').innerHTML=R.map((r,i)=>row(r,i,i===3)).join('')};
+['oN','oF','oP','oS','oK'].forEach(i=>$(i).addEventListener('input',ocalc));
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{b.dataset.o.split(',').forEach((v,i)=>$(['oN','oF','oP','oS','oK'][i]).value=v);ocalc()});
+ocalc();
+
+mkQuiz('quiz3',[
+ ['A 5×5 filter on a 32×32 image, stride 1, no padding gives…',['32×32','28×28','27×27'],1,'(32 − 5)/1 + 1 = 28.'],
+ ['Five 5×5 filters on 32×32×3, stride 1, no padding. Output volume?',['28×28×3','28×28×5','32×32×5'],1,'28×28 per map, and 5 filters → depth 5.'],
+ ['N = 9, F = 3, S = 1, P = 1. Output size?',['7','9','11'],1,'(9 − 3 + 2)/1 + 1 = 9: "same" padding.'],
+ ['What does increasing the stride usually do?',['Makes the output bigger','Makes the output smaller','Adds parameters'],1,'Bigger jumps → fewer stops → smaller output. Parameters stay the same.'],
+ ['AlexNet conv1: 227×227×3, 96 filters of 11×11, stride 4, no padding. Spatial output?',['55×55','56×56','54×54'],0,'(227 − 11)/4 + 1 = 216/4 + 1 = 55.']
+]);
+
+/* idea 4: parameter visual */
+const CH=['#ff8b7a','#8fd6a0','#7fb3ff','#e6f5c8','#f7d36b','#c9a3ff'];
+const pfDraw=()=>{const F=+$('pfF').value,C=+$('pfC').value,K=+$('pfKr').value,N=+$('pfN').value,S=+$('pfS').value,w=F*F*C,t=(w+1)*K;
+ $('pfFv').textContent=F;$('pfCv').textContent=C;$('pfKv').textContent=K;$('pfNv').textContent=N;$('pfSv').textContent=S;
+ $('pfLab').textContent=`${F}×${F}×${C} = ${w} weights + 1 bias`;
+ $('pfOne').innerHTML=[...Array(C)].map((_,c)=>`<div class="ch" style="grid-template-columns:repeat(${F},minmax(0,1fr))">${`<i style="background:${CH[c]}"></i>`.repeat(F*F)}</div>`).join('')+'<span class="plus">+</span><span class="bias" title="bias"></span>';
+ $('pfK').innerHTML='<i></i>'.repeat(K);
+ $('pfTot').textContent=fmt(t)+' parameters';
+ $('pfSum').innerHTML=`(${F}·${F}·${C} + 1) × ${K}<br>= (${w} + 1) × ${K}<br>= <b style="color:#e6f5c8">${fmt(t)}</b>`;
+ const o=Math.floor((N-F)/S)+1;
+ $('pfSay').innerHTML=`Output would be ${o>0?o+'×'+o+'×'+K:'too small'} for a ${N}×${N} image with stride ${S}. Move N or S: the output size changes, the <b>parameter count doesn't</b>.`;};
+['pfF','pfC','pfKr','pfN','pfS'].forEach(i=>$(i).addEventListener('input',pfDraw));
+pfDraw();
+
+/* idea 4: calculator */
+const qcalc=()=>{const F=+$('qF').value||0,C=+$('qC').value||0,K=+$('qK').value||0,w=F*F*C;
+ const R=[['Weights in one filter','F × F × C',`${M(F)} × ${M(F)} × ${M(C)}`,fmt(w),'The filter goes through all C channels.'],
+  ['Add its bias','+ 1',`${fmt(w)} + 1`,fmt(w+1),'Every filter has exactly one bias.'],
+  ['All filters','× K',`${fmt(w+1)} × ${M(K)}`,fmt((w+1)*K)+' params',`Without biases: ${fmt(w*K)}.`]];
+ $('qrows').innerHTML=R.map((r,i)=>row(r,i,i===2)).join('')};
+['qF','qC','qK'].forEach(i=>$(i).addEventListener('input',qcalc));
+document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{b.dataset.q.split(',').forEach((v,i)=>$(['qF','qC','qK'][i]).value=v);qcalc()});
+qcalc();
+
+mkQuiz('quiz4',[
+ ['How many parameters are in five 5×5 filters applied to a 3-channel input, including one bias per filter?',['375','380','130'],1,'(5·5·3 + 1) × 5 = 76 × 5 = 380.'],
+ ['True or False: changing stride changes the number of parameters in a convolution filter.',['True','False'],1,'Stride only changes where the filter stops, not its size.'],
+ ['True or False: the number of parameters in a convolution depends on the spatial output size.',['True','False'],1,'(F·F·C + 1)·K has no output size in it.'],
+ ['How many learned parameters does a max-pooling layer have?',['0','4','Same as the conv before it'],0,'Pooling just takes the max (or average). Nothing is learned.'],
+ ['32 filters of 3×3 on a 16-channel input. Parameters?',['4,640','4,608','320'],0,'3·3·16 = 144 weights + 1 = 145, × 32 = 4,640. (4,608 forgets the biases.)']
+]);
+
+/* idea 5: pooling */
+const PG=[[1,1,2,4,5,6,7,8,3,2,1,0,1,1,3,4],[1,5,2,4,3,7,0,6,8,2,9,1,4,3,5,0]];
+const BC=['rgba(255,139,122,.55)','rgba(143,214,160,.55)','rgba(127,179,255,.55)','rgba(247,211,107,.55)'];
+let pg=0,pm='max',pb=4,plBusy=false;
+const blk=b=>{const r=Math.floor(b/2)*2,c=(b%2)*2;return[r*4+c,r*4+c+1,(r+1)*4+c,(r+1)*4+c+1]};
+const pval=b=>{const v=blk(b).map(i=>PG[pg][i]);return pm==='max'?Math.max(...v):v.reduce((a,x)=>a+x,0)/4};
+const plDraw=()=>{const cur=pb<4?pb:-1;
+ $('plIn').innerHTML=PG[pg].map((v,i)=>{const b=[0,1,2,3].find(k=>blk(k).includes(i)),win=pm==='max'&&b<=Math.min(pb,3)&&v===pval(b);return`<span style="background:${b<=pb||pb===4?BC[b]:'#063a32'};${win?'outline:3px solid #fff;font-weight:800':''}${b===cur?';transform:scale(1.05)':''}">${v}</span>`}).join('');
+ $('plOut').innerHTML=[0,1,2,3].map(b=>`<span style="background:${b<=pb?BC[b]:'#063a32'};font-size:clamp(14px,1.8vw,18px)">${b<=pb?+pval(b).toFixed(2):''}</span>`).join('');
+ const nm=['Top-left','Top-right','Bottom-left','Bottom-right'];
+ $('plSum').innerHTML=[0,1,2,3].filter(b=>b<=pb).map(b=>{const v=blk(b).map(i=>PG[pg][i]);return`${nm[b]}: ${pm==='max'?`max(${v.join(', ')})`:`(${v.join(' + ')}) / 4`} = <b style="color:#e6f5c8">${+pval(b).toFixed(2)}</b>`}).join('<br>')||'Press <b>Play</b>.';};
+document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{if(plBusy)return;pm=b.dataset.pm;document.querySelectorAll('[data-pm]').forEach(x=>x.setAttribute('aria-pressed',x===b));pb=4;plDraw()});
+document.querySelectorAll('[data-pg]').forEach(b=>b.onclick=()=>{if(plBusy)return;pg=+b.dataset.pg;pb=4;plDraw()});
+$('plPlay').onclick=async()=>{if(plBusy)return;plBusy=true;for(pb=-1;pb<4;pb++){plDraw();await wait(800)}pb=4;plBusy=false;plDraw()};
+plDraw();
+
+mkQuiz('quiz5',[
+ ['Max pooling over a 2×2 window selects the…',['smallest value','largest value','average value'],1,'Max pooling keeps the strongest response in each block.'],
+ ['Pooling is usually applied independently to…',['each channel (feature map)','all channels together, giving one channel'],0,'Depth is unchanged: each map is pooled on its own.'],
+ ['True or False: max pooling operates over all channels together and returns one channel.',['True','False'],1,'It works channel by channel, so the number of channels stays the same.'],
+ ['A key purpose of pooling is to…',['add learnable parameters','reduce spatial size and add some shift tolerance','increase the number of channels'],1,'Smaller maps, less computation, small shifts don\'t matter as much. Zero parameters.'],
+ ['32×32×16 feature maps go through 2×2 max pooling, stride 2. Output?',['16×16×16','16×16×8','32×32×16'],0,'(32 − 2)/2 + 1 = 16, depth stays 16.']
+]);
+
+/* idea 6: AlexNet */
+const AX=[
+ ['INPUT','in',227,3,'227×227×3 colour image.','',''],
+ ['CONV1','conv',55,96,'96 filters 11×11, stride 4, pad 0','(227 − 11 + 0)/4 + 1 = 55 → 55×55×96','11·11·3·96 = 34,848 weights (slide: "35K"); + 96 biases = 34,944'],
+ ['POOL1','pool',27,96,'3×3 max pool, stride 2','(55 − 3)/2 + 1 = 27 → 27×27×96','0 (pooling learns nothing)'],
+ ['NORM1','pool',27,96,'Normalization layer','size unchanged → 27×27×96','0 in the slide\'s count'],
+ ['CONV2','conv',27,256,'256 filters 5×5, stride 1, pad 2','(27 − 5 + 4)/1 + 1 = 27 → 27×27×256','slide: 307K (the original net was split over 2 GPUs, so each filter saw 48 channels: 5·5·48·256)'],
+ ['POOL2','pool',13,256,'3×3 max pool, stride 2','(27 − 3)/2 + 1 = 13 → 13×13×256','0'],
+ ['NORM2','pool',13,256,'Normalization layer','13×13×256','0'],
+ ['CONV3','conv',13,384,'384 filters 3×3, stride 1, pad 1','(13 − 3 + 2)/1 + 1 = 13 → 13×13×384','3·3·256·384 ≈ 884K (slide)'],
+ ['CONV4','conv',13,384,'384 filters 3×3, stride 1, pad 1','13 → 13×13×384 ("same" padding)','≈ 1.3M (slide)'],
+ ['CONV5','conv',13,256,'256 filters 3×3, stride 1, pad 1','13 → 13×13×256','≈ 442K (slide, 2-GPU split)'],
+ ['POOL3','pool',6,256,'3×3 max pool, stride 2','(13 − 3)/2 + 1 = 6 → 6×6×256','0'],
+ ['FC6','fc',0,4096,'Fully connected, 4096 neurons','flatten 6·6·256 = 9,216 → 4096','≈ 37M (slide): most parameters live in the FC layers'],
+ ['FC7','fc',0,4096,'Fully connected, 4096 neurons','4096 → 4096','≈ 16M (slide)'],
+ ['FC8','fc',0,1000,'Fully connected, 1000 class scores → softmax','4096 → 1000','≈ 4M (slide)']];
+let ax=1;
+const axDraw=()=>{$('anet').innerHTML=AX.map((a,i)=>{const sz=a[1]==='fc'?null:Math.round(26+Math.sqrt(a[2])*6.2);return`<button class="${a[1]}" data-ax="${i}" aria-pressed="${i===ax}"><i style="${sz?`width:${sz}px;height:${sz}px`:`width:14px;height:${a[3]===1000?40:70}px`}"></i>${a[0]}<br>${a[1]==='fc'?a[3]:a[2]+'×'+a[2]+'×'+a[3]}</button>`}).join('');
+ const a=AX[ax];$('axName').textContent=a[0];
+ $('axCalc').innerHTML=a[5]?`<b>Layer:</b> ${a[4]}<br><b>Size:</b> ${a[5]}<br><b>Params:</b> ${a[6]}`:a[4];
+ $('axSay').innerHTML=a[1]==='conv'?'Conv layer: size from (N − F + 2P)/S + 1, depth = number of filters.':a[1]==='pool'?'No learning here. Pool layers shrink the map; norm layers keep the size.':a[1]==='fc'?'Fully connected: tiny in size, huge in parameters.':'Click the layers in order and follow the sizes shrink: 227 → 55 → 27 → 13 → 6.';};
+$('anet').addEventListener('click',e=>{const b=e.target.closest('[data-ax]');if(b){ax=+b.dataset.ax;axDraw()}});
+axDraw();
+
+mkQuiz('quiz6',[
+ ['What is the receptive field of a neuron?',['The number of classes in the dataset','The region of the input that can affect that neuron','The batch size used during training'],1,'It is the patch of the original image this neuron "sees", directly or through earlier layers.'],
+ ['Two stacked 3×3 conv layers (stride 1). Receptive field of a layer-2 neuron?',['3×3','5×5','9×9'],1,'1 + 2 × (3 − 1) = 5.'],
+ ['Batch normalization mainly normalizes activations using statistics estimated from…',['each mini-batch during training','the final test label','only the first image'],0,'Mini-batch mean and variance, per channel.'],
+ ['The first layers of a CNN commonly learn…',['whole objects','edges and colour blobs','class labels'],1,'Low-level patterns first; deeper layers build parts and objects from them.'],
+ ['AlexNet won the ImageNet challenge in…',['1998','2012','2015'],1,'ILSVRC 2012, 15.4% error vs 26.2% for the runner-up.'],
+ ['True or False: AlexNet contains convolutional layers followed by pooling, normalization, and dense layers.',['True','False'],0,'CONV → POOL → NORM blocks, then 3 fully connected (dense) layers.']
+]);
+
+const ideas=['Why CNNs, not MLPs','One filter → one feature map','Output size: (N − F + 2P)/S + 1','Counting parameters','Pooling','Receptive field, BatchNorm, AlexNet'];
+const NOW=5;$('road').innerHTML=ideas.map((t,i)=>i<=NOW?`<li class="${i===NOW?'now':''}"><a href="#${i?'idea'+(i+1):'top'}"><b>Idea ${i+1}${i===NOW?' · new':' · done'}</b>${t}</a></li>`:`<li><b>Idea ${i+1}</b>${t}</li>`).join('');
+}
+</script>
+</body>
+</html>

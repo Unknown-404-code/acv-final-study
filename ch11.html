@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 11 matching lab</title>
+<meta name="claude:search" content="An interactive study page for Chapter 11 of an applied computer vision course: template matching and SIFT. You compare SSD and normalized cross-correlation on small patches, see why brightness fools SSD, then work through blob scale, orientation histograms, the 128-number descriptor and the ratio test, one idea at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday (study), lively but clear
+   IDEA a lab bench: an image you poke with a sliding window
+   PICTURE the training loop as a ring of 4 stations with the weight's dial in the middle, running live
+   COLOUR deep green #00463c ground, white, lime #e6f5c8 for "active", coral #ff6f59 for error/loss
+   TYPE Inter Tight 800 display + Inter text
+   LAYOUT laptop: title row, then the ring (left, large) beside the readout panel; phone: title, ring as a list, readout */
+:root{color-scheme:light;--bg:light-dark(#ffffff,#0c1512);--ink:light-dark(#10201c,#e6eee9);--muted:light-dark(#4b5d57,#9cb0a8);--line:light-dark(#d5dfdb,#24322d);--panel:light-dark(#f2f7f4,#13201b);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--teal:light-dark(#00695a,#7fd6c2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:800;margin-bottom:12px}
+h3{font-size:20px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--g);color:#fff}
+.hero .sub{color:#cfe3da;font-size:18px;margin-top:10px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px;margin-bottom:28px}
+.chip{display:inline-block;background:var(--lime);color:var(--g);font-weight:700;border-radius:99px;padding:3px 12px;font-size:14px;margin-bottom:12px}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:stretch}
+.ring{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr auto;gap:14px;min-height:460px}
+.ring>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.st{position:relative;z-index:1;background:#0b5a4d;border:1.5px solid #2f7a6c;border-radius:14px;padding:12px 14px;transition:background .25s,color .25s,transform .25s}
+.st b{display:block;font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:17px}
+.st code{font:500 14px/1.4 ui-monospace,Menlo,monospace;color:#cfe3da;display:block;margin-top:2px}
+.st .v{font:700 20px "Inter Tight",Inter,system-ui,sans-serif;margin-top:6px;white-space:nowrap}
+.st.on{background:var(--lime);color:var(--g);border-color:var(--lime);transform:scale(1.04)}
+.st.on code{color:#185c4f}
+.s1{grid-column:2;grid-row:1}.s2{grid-column:3;grid-row:2;align-self:center}.s3{grid-column:2;grid-row:3}.s4{grid-column:1;grid-row:2;align-self:center}
+.core{grid-column:2;grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:1}
+.core svg{width:100%;max-width:200px;height:auto}
+.core .w{font:800 30px "Inter Tight",Inter,system-ui,sans-serif;white-space:nowrap}
+.core small{color:#cfe3da;font-size:14px}
+.panel{background:#0b5a4d;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.meter{font-size:15px}
+.meter .row{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.track{height:16px;border-radius:9px;background:#063a32;overflow:hidden;position:relative}
+.fill{height:100%;border-radius:9px;transition:width .45s}
+.target{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;right:0}
+.hist{display:flex;align-items:end;gap:4px;height:90px;border-bottom:1px solid #2f7a6c}
+.hist i{flex:1;background:var(--coral);border-radius:3px 3px 0 0;min-height:2px;transition:height .4s}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+button{font:600 16px Inter,sans-serif;border-radius:12px;padding:11px 18px;min-height:44px;cursor:pointer;border:2px solid transparent}
+.b1{background:var(--lime);color:var(--g)}.b1:hover{background:#fff}
+.b2{background:transparent;color:#fff;border-color:#4f8f82}.b2:hover{border-color:#fff}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.say{min-height:3.2em;font-size:15.5px;color:#e9f3ee;background:#063a32;border-radius:12px;padding:10px 12px}
+.say b{color:var(--lime)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.steps li::before{content:counter(s);font:800 30px/1 "Inter Tight",Inter,system-ui,sans-serif;color:var(--teal)}
+.steps p{margin:2px 0 0}
+.note{border-left:4px solid var(--coral);background:var(--panel);padding:12px 16px;border-radius:0 12px 12px 0;margin:16px 0}
+.net{display:flex;gap:10px;align-items:stretch;margin:16px 0 10px}
+.layer{flex:1;border-radius:14px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid var(--line);transition:background .3s,border-color .3s}
+.layer .dots{display:flex;flex-direction:column;gap:6px;align-items:center;flex:1;justify-content:center}
+.layer .dots i{width:16px;height:16px;border-radius:50%;background:var(--muted);transition:background .3s}
+.layer span{font-size:13px;text-align:center;line-height:1.25;color:var(--muted)}
+.layer em{font-style:normal;font:700 13px Inter;padding:2px 8px;border-radius:99px}
+.layer.train{border-color:var(--coral);background:color-mix(in srgb,var(--coral) 10%,transparent)}
+.layer.train .dots i{background:var(--coral)}.layer.train em{background:var(--coral);color:#fff}
+.layer.frozen{background:var(--panel)}
+.layer.frozen .dots i{background:var(--teal)}.layer.frozen em{background:var(--teal);color:var(--bg)}
+.toggle{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.toggle button{background:transparent;color:var(--ink);padding:9px 16px}
+.toggle button[aria-pressed=true]{background:var(--g);color:#fff}
+.bars .row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.bars .t{height:14px;background:var(--panel);border-radius:8px;overflow:hidden}
+.bars .t i{display:block;height:100%;background:var(--g);border-radius:8px;transition:width .5s}
+:root[data-theme=dark] .bars .t i{background:var(--teal)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bars .t i{background:var(--teal)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:16px}
+.quiz{background:var(--panel)}
+.q{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.q .opts{display:grid;gap:8px;margin-top:10px}
+.q .opts button{text-align:left;background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-weight:500}
+.q .opts button:hover:not(:disabled){border-color:var(--teal)}
+.q .opts button.ok{background:#d9f2dc;border-color:#2e8b47;color:#0f3d1c}
+.q .opts button.bad{background:#ffe1dc;border-color:var(--coral);color:#6b1a0e}
+.fb{margin-top:10px;font-size:15.5px}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:10px;list-style:none;padding:0;margin:14px 0 0}
+.road li{border:1.5px dashed var(--line);border-radius:12px;padding:10px 14px;color:var(--muted);font-size:15px}
+.road li.now{border:2px solid var(--g);color:var(--ink);background:var(--panel)}
+:root[data-theme=dark] .road li.now{border-color:var(--teal)}
+.road b{display:block;color:inherit}
+.road a{color:inherit;text-decoration:none;display:block}
+footer{font-size:14px;color:var(--muted)}
+.verdict{align-self:flex-start;background:var(--lime);color:var(--g);font:800 22px "Inter Tight",Inter,sans-serif;border-radius:12px;padding:6px 14px}
+.verdict.bad{background:var(--coral);color:#fff}
+.deg{display:block;margin:12px 4px 10px;font-size:16px}
+.deg span{display:block;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:#e6f5c8;height:32px}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig svg text{font:13px Inter,sans-serif;fill:#cfe3da;paint-order:stroke;stroke:#0b5a4d;stroke-width:4px}
+.bars2 .row{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0;font-size:14.5px}
+.bars2 .t{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}.bars2 .t i{display:block;height:100%;border-radius:6px}
+[hidden]{display:none!important}
+.hero .toggle button[aria-pressed=true]{background:var(--lime);color:var(--g)!important}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.cells i{aspect-ratio:1;border-radius:5px;background:#2f7a6c;transition:background .2s,transform .2s}
+.cells i.on{background:var(--lime);transform:scale(1.12)}.cells i.done{background:#5e9c8f}
+textarea{display:block;width:100%;margin-top:6px;font:15px ui-monospace,Menlo,monospace;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.wgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wgrid label{display:flex;flex-direction:column;gap:3px;font-size:14px;color:#cfe3da}
+.wgrid input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#063a32;color:#fff}
+.nn circle{transition:fill .3s}
+.cheat{background:var(--lime);color:var(--g);border-radius:14px;padding:12px 16px;font:700 18px/1.7 "Inter Tight",Inter,sans-serif}
+#bpTable td,#bpTable th{white-space:nowrap}#bpTable td.ch{color:var(--teal);font-weight:700}
+.exsteps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:e}
+.exsteps li{counter-increment:e;background:#0b5a4d;border-radius:12px;padding:10px 14px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.exsteps li::before{content:counter(e);font:800 20px "Inter Tight",Inter,sans-serif;color:var(--lime)}
+.exsteps .a{grid-column:2/-1;font-size:15px;color:#e9f3ee;background:#063a32;border-radius:9px;padding:8px 10px;display:none}
+.exsteps li.open .a{display:block}.exsteps li.open{outline:2px solid var(--lime)}
+.exsteps button{padding:6px 14px;min-height:36px;font-size:15px}
+.calc{background:var(--panel)}
+.calc .chip{background:var(--g);color:#fff}
+mark{background:color-mix(in srgb,var(--coral) 24%,transparent);color:inherit;border-radius:4px;padding:0 3px}
+.cgrid{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:28px;align-items:start;margin-top:18px}
+.inputs{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;position:sticky;top:12px}
+.inputs label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-weight:600}
+.inputs input{font:16px Inter,sans-serif;width:6.5em;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.lbl{font-weight:600;margin-bottom:6px}
+.b3{background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-size:15px;padding:8px 12px;min-height:40px}.b3:hover{border-color:var(--teal)}
+.crow{display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,1.3fr) auto;gap:6px 14px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.crow .n{font:800 26px/1 "Inter Tight",Inter,sans-serif;color:var(--teal);grid-row:span 2}
+.crow .fm{font-weight:600}
+.crow code,.when code{font:500 15px ui-monospace,Menlo,monospace}
+.crow .res{background:var(--g);color:#fff;font:700 17px "Inter Tight",Inter,sans-serif;border-radius:10px;padding:6px 12px;white-space:nowrap;justify-self:end}
+.crow .why{grid-column:2/-1;font-size:14px;color:var(--muted)}
+.crow.end{border-color:var(--teal);border-width:2px}
+.when{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:10px}
+.when div{background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--g);border-radius:12px;padding:14px}
+:root[data-theme=dark] .when div{border-top-color:var(--teal)}
+.when>div>b{display:block;margin-bottom:6px}
+.when span{font-size:15px}
+details.sol{border-top:1px solid var(--line);padding:10px 0}
+details.sol summary{cursor:pointer;font-weight:600;color:var(--teal)}
+@media(max-width:820px){.lab,.grid2,.cgrid{grid-template-columns:minmax(0,1fr)}.inputs{position:static}}
+@media(max-width:600px){.crow{grid-template-columns:32px minmax(0,1fr)}.crow .n{grid-row:span 4}.crow .res{justify-self:start}.crow .why{grid-column:2}}
+@media(max-width:600px){
+ .ring{display:flex;flex-direction:column;min-height:0}.ring>svg{display:none}
+ .core{order:-1;flex-direction:row;gap:14px;justify-content:flex-start}.core svg{max-width:120px}
+ .bars .row{grid-template-columns:7em minmax(0,1fr) 4.6em;font-size:14px}
+ .net{gap:5px}.layer span{font-size:11.5px}
+ table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.grid8{display:grid;gap:3px;margin:0 auto;width:100%}
+.px{display:block;width:100%;aspect-ratio:1;padding:0;min-height:0;border:0;cursor:pointer;border-radius:4px;background:#2f7a6c;transition:background .2s,outline-color .2s;outline:2px solid transparent}
+.px.on{background:var(--lime)}.px.w{outline-color:var(--coral)}
+.big{font:800 clamp(30px,4.5vw,44px)/1 "Inter Tight",Inter,sans-serif;white-space:nowrap}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.cmp div{background:#063a32;border-radius:12px;padding:12px}
+.cmp small{display:block;color:#cfe3da;font-size:13.5px}
+.convrow{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,4fr);gap:14px;align-items:start}
+.lbl2{color:#cfe3da;font-size:14px;margin-bottom:6px}
+.mat{display:grid;gap:3px}
+.mat span{aspect-ratio:1;display:grid;place-items:center;border-radius:5px;background:#063a32;color:#fff;font:600 clamp(11px,1.4vw,15px) Inter,sans-serif;outline:2px solid transparent;cursor:default}
+.mat span.win{outline-color:var(--lime);background:#2f7a6c}
+.mat span.cur{outline-color:var(--lime)}
+#cvOut span{cursor:pointer}
+.b2[aria-pressed=true]{background:var(--lime);color:var(--g)}
+@media(max-width:600px){.convrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.convrow>div:first-child{grid-column:1/-1}}
+.strip{position:relative;display:grid;gap:3px;margin-top:6px}
+.strip span{aspect-ratio:1;border-radius:5px;background:#2f7a6c;display:grid;place-items:center;color:#cfe3da;font-size:12px}
+.strip span.pad{background:transparent;border:1.5px dashed #6fa89b}
+.strip span.left{background:#8a3b30}
+.strip .win{position:absolute;top:-5px;bottom:-5px;border:3px solid var(--lime);border-radius:8px;background:rgba(230,245,200,.18);transition:left .3s}
+.stops{position:relative;height:30px;margin-top:8px}
+.stops i{position:absolute;top:0;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--lime);color:var(--g);font:700 12px/22px Inter,sans-serif;text-align:center;font-style:normal}
+.sl4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;margin-top:8px}
+.sl4 label{color:#e9f3ee;font-size:15px}.sl4 b{color:var(--lime)}
+.fstack{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fstack .ch{display:grid;gap:2px;width:clamp(48px,9vw,84px)}
+.fstack .ch i{aspect-ratio:1;border-radius:2px}
+.fstack .plus{color:#fff;font:700 18px Inter,sans-serif}
+.fstack .bias{width:22px;height:22px;border-radius:50%;background:var(--coral)}
+.kstack{display:flex;flex-wrap:wrap;gap:5px}
+.kstack i{width:26px;height:26px;border-radius:5px;background:var(--lime);opacity:.85}
+.anet{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.anet button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;background:transparent;border:0;padding:4px;min-height:0;color:#cfe3da;font:500 12.5px Inter,sans-serif}
+.anet button i{display:block;border-radius:6px;background:#2f7a6c;border:2px solid #4f8f82}
+.anet button.pool i{background:#063a32;border-style:dashed}
+.anet button.fc i{background:#8a3b30;border-color:#ff6f59}
+.anet button[aria-pressed=true] i{background:var(--lime);border-color:var(--lime)}
+.anet button[aria-pressed=true]{color:#fff;font-weight:700}
+.img12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;width:100%;max-width:440px;margin:0 auto}
+.img12 button{display:block;width:100%;aspect-ratio:1;padding:0;min-height:0;border:0;border-radius:3px;cursor:pointer}
+.img12 button.in{outline:2px solid var(--coral);outline-offset:-1px}
+.compass{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:260px}
+.compass span{border-radius:10px;padding:8px 4px;text-align:center;font:700 15px Inter,sans-serif;color:#fff;background:#063a32}
+.compass small{display:block;font:500 12px Inter,sans-serif;color:#cfe3da}
+.gin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
+.gin input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#0b5a4d;color:#fff;text-align:center}
+</style></head>
+<body>
+
+<header class="band hero" id="top">
+<div class="wrap">
+ <span class="chip">Chapter 11 · Idea 1 of 4 · S 4–8</span> <a class="chip" href="#idea4" style="background:transparent;color:#e6f5c8;border:1.5px solid #e6f5c8;text-decoration:none">Jump to Idea 4 ↓</a>
+ <h1>Template matching: SSD vs NCC</h1>
+ <p class="sub">Slide a small template over the image and score every patch. Two ways to score. Make patch A brighter with the slider and watch which score gets fooled.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="fig" id="tmFig" style="min-height:300px"><svg id="tmSvg" role="img" aria-label="Template and patch values as bars"></svg></div>
+   <label class="lbl2" style="display:block;margin-top:10px">Brightness of patch A: ×<b id="brV">1.0</b>
+    <input type="range" id="br" min="0.5" max="2" step="0.1" value="1" style="width:100%"></label>
+  </div>
+  <div class="panel">
+   <div class="scroll"><table class="sb" id="tmTab"></table></div>
+   <div class="say" id="tmSay"></div>
+  </div>
+ </div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>The two scores</h2>
+  <div class="scroll"><table>
+   <thead><tr><th>Score</th><th>Formula</th><th>Best =</th></tr></thead>
+   <tbody>
+    <tr><td><b>SSD</b></td><td>Σ (f − t)²</td><td><b>smallest</b> (0 = perfect)</td></tr>
+    <tr><td>Cross-correlation</td><td>Σ f·t</td><td>biggest, but bright patches win unfairly</td></tr>
+    <tr><td><b>NCC</b></td><td>Σf·t / (√Σf² · √Σt²)</td><td><b>biggest</b> (1 = perfect)</td></tr>
+   </tbody></table></div>
+  <p style="margin-top:12px"><b>Why normalise?</b> Dividing by each patch's "energy" √Σf² cancels overall brightness. So NCC asks "same <b>pattern</b>?", SSD asks "same <b>numbers</b>?".</p>
+ </div>
+ <div>
+  <h2>Where template matching fails (S 8–9)</h2>
+  <p>It only works when the object looks <b>exactly</b> like the template: it is <b>not</b> invariant to rotation, scale change or occlusion. That's the reason SIFT exists (next ideas).</p>
+  <h3>Vocabulary (S 4–5)</h3>
+  <div class="scroll"><table><tbody>
+   <tr><td><b>Classification</b></td><td>what is in the image (one label, no location)</td></tr>
+   <tr><td><b>Detection</b></td><td>what + where (boxes)</td></tr>
+   <tr><td><b>Segmentation</b></td><td>a label for every pixel</td></tr>
+  </tbody></table></div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>SSD and NCC for one patch</h2>
+ <div class="toggle" id="tmPick" role="group" aria-label="Pick a patch"><button aria-pressed="true" data-k="0">Patch A</button><button aria-pressed="false" data-k="1">Patch B</button><button aria-pressed="false" data-k="2">Patch C</button></div>
+ <div id="tmRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Which patch matches with SSD?"</b><span>Compute Σ(f − t)² for each → pick the <b>smallest</b>.</span></div>
+  <div><b>"…with NCC?"</b><span>Σf·t ÷ (√Σf²·√Σt²) for each → pick the <b>biggest</b>. Σt² is the same for all, compute it once.</span></div>
+  <div><b>"Lighting changes"</b><span>Use NCC: it ignores overall brightness / energy.</span></div>
+ </div>
+ <div class="note"><b>Trap:</b> SSD → minimum wins. Correlation / NCC → maximum wins. On the doctor's example they pick <b>different</b> patches: SSD picks C (46), NCC picks A (0.9724) because A is a brighter copy of the template.</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) t = [8, 2, 8, 7], B = [5, 7, 3, 4]. NCC?</summary>Σf·t = 40 + 14 + 24 + 28 = 106. Σf² = 25 + 49 + 9 + 16 = 99. Σt² = 181. NCC = 106 / √(99·181) = 106 / 133.86 = <b>0.7919</b></details>
+  <details class="sol"><summary>b) Same t, SSD of A = [8, 5, 12, 12] and C = [7, 7, 4, 9]. Which wins?</summary>A: 0 + 9 + 16 + 25 = 50. C: 1 + 25 + 16 + 4 = <b>46</b> → SSD picks <b>C</b> (smaller).</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 2.</p>
+ <div id="quiz1"></div>
+ <h3 style="margin-top:24px">Your route through Chapter 11</h3>
+ <ul class="road" id="road"></ul>
+</div>
+</section>
+
+<section class="band hero" id="idea2">
+<div class="wrap">
+ <span class="chip">Chapter 11 · Idea 2 of 4 · S 9–32</span>
+ <h1>Blobs know their own size</h1>
+ <p class="sub">Run a blob filter (normalised LoG) at many sizes σ. The response is strongest when the filter's size <b>matches</b> the blob. That σ is the blob's <b>characteristic scale</b>. Change the blob size and watch the peak move.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="cmp">
+    <div style="padding:6px"><div class="lbl2">Blob (dark) and filter (ring)</div><div class="fig" id="blFig" style="min-height:220px"><svg id="blSvg" role="img" aria-label="Blob with filter ring"></svg></div></div>
+    <div style="padding:6px"><div class="lbl2">|NLoG| response vs σ</div><div class="fig" id="cvFig" style="min-height:220px"><svg id="cvSvg" role="img" aria-label="Response curve over sigma"></svg></div></div>
+   </div>
+  </div>
+  <div class="panel">
+   <label class="lbl2" style="display:block">Blob radius r = <b id="rV">4</b><input type="range" id="bR" min="2" max="8" step="1" value="4" style="width:100%"></label>
+   <label class="lbl2" style="display:block;margin-top:10px">Filter size σ = <b id="sV">1.5</b><input type="range" id="bS" min="0.5" max="7" step="0.1" value="1.5" style="width:100%"></label>
+   <div class="verdict" id="blV">Too small</div>
+   <div class="say" id="blSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Why blobs? (S 9–16)</h2>
+  <p>Good interest points are <b>distinctive</b> and <b>repeatable</b>. A flat patch has nothing to recognise, an edge point can slide along the edge. Corners and textured <b>blobs</b> are unique, and a blob also has a natural <b>size</b>, which gives us scale.</p>
+  <h2 style="margin-top:20px">Why multiply by σ²?</h2>
+  <p>The raw LoG response gets weaker as σ grows, so big filters would always lose. <b>NLoG = σ²∇²G</b> makes responses at different scales fair to compare.</p>
+ </div>
+ <div>
+  <h2>How SIFT actually does it (S 24–32)</h2>
+  <div class="scroll"><table><tbody>
+   <tr><td><b>Scale-space</b></td><td>filter at many σ, stack into a 3D volume (x, y, σ)</td></tr>
+   <tr><td><b>Blob found</b></td><td>a point bigger (or smaller) than all <b>26 neighbours</b>: 8 in its scale + 9 above + 9 below</td></tr>
+   <tr><td><b>DoG</b></td><td>G(kσ) − G(σ) ≈ (k − 1)σ²∇²G: a <b>cheaper approximation</b> of NLoG (just subtract two blurs), already scale-normalised</td></tr>
+   <tr><td><b>Clean-up</b></td><td>drop low-contrast extrema and points on edges</td></tr>
+   <tr><td><b>Scale invariance</b></td><td>resize the patch around each keypoint to a standard size using its own σ</td></tr>
+  </tbody></table></div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Is the centre a blob? The 26-neighbour check (S 27)</h2>
+ <div class="btns"><button class="b2" data-xp="0">Blob</button><button class="b2" data-xp="1">Bigger one scale up</button><button class="b2" data-xp="2">Too weak</button></div>
+ <div class="cmp" style="margin-top:14px" id="xs"></div>
+ <div id="xRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Is it a keypoint?"</b><span>Centre &gt; its 8 neighbours in the same σ, &gt; the 9 values in σ above, &gt; the 9 in σ below, and &gt; T.</span></div>
+  <div><b>"At what scale?"</b><span>The σ of the layer where it is the extremum = characteristic scale.</span></div>
+  <div><b>"Why DoG?"</b><span>Faster approximation of normalised LoG.</span></div>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 3.</p>
+ <div id="quiz2"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea3">
+<div class="wrap">
+ <span class="chip">Chapter 11 · Idea 3 of 4 · S 33–36</span>
+ <h1>Principal orientation: which way is "up"?</h1>
+ <p class="sub">Take the gradient direction of every pixel in the patch, drop each into one of 8 bins (every 45°). The tallest bin is the principal orientation. Rotate the patch so it points north, and a rotated copy of the feature now looks the same.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px"><div class="fig" id="roFig" style="min-height:330px"><svg id="roSvg" role="img" aria-label="Orientation histogram as a rose"></svg></div></div>
+  <div class="panel">
+   <label class="lbl2" style="display:block">Gradient angles (degrees, comma separated)
+    <textarea id="angs" rows="3" style="width:100%;margin-top:6px;font:15px Inter,sans-serif;padding:8px;border-radius:9px;border:1.5px solid #2f7a6c;background:#0b5a4d;color:#fff"></textarea></label>
+   <div class="btns"><button class="b2" data-ap="0">Slide 35</button><button class="b2" data-ap="1">Practice (350° trap)</button><button class="b2" data-ap="2">Halfway angles</button></div>
+   <div class="verdict" id="roV">Principal 0°</div>
+   <div class="say" id="roSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Bin by bin</h2>
+ <p>Uses the angles typed above.</p>
+ <div id="roRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>Bins</b><span>0, 45, 90, 135, 180, 225, 270, 315.</span></div>
+  <div><b>Nearest bin</b><span>Divide by 45 and round. 80 → 1.78 → <b>90°</b>. 30 → 0.67 → <b>45°</b>.</span></div>
+  <div><b>Exactly halfway</b><span>22.5°, 67.5°… → give <b>0.5</b> to each neighbour.</span></div>
+  <div><b>Wrap-around</b><span>Above 337.5° goes to <b>0°</b>, not 315°. 350° is 10° from 0°.</span></div>
+ </div>
+ <div class="note"><b>Trap:</b> putting 340°, 345° or 350° into the 315° bin. They are closer to 0° (= 360°).</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Angles 350, 6, 13, 351, 7, 12, 356, 16, 358, 90, 96, 179. Histogram and principal orientation?</summary>9 angles near 0 → <b>0° = 9</b>. 90, 96 → 90° = 2. 179 → 180° = 1. Principal = <b>0°</b>. (Press "Practice".)</details>
+  <details class="sol"><summary>b) Where do 22.5° and 200° go?</summary>22.5 is halfway between 0 and 45 → <b>0.5 to each</b>. 200/45 = 4.44 → <b>180°</b>.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 4.</p>
+ <div id="quiz3"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea4">
+<div class="wrap">
+ <span class="chip">Chapter 11 · Idea 4 of 4 · S 37–45</span>
+ <h1>Matching descriptors: distance + ratio test</h1>
+ <p class="sub">Each keypoint becomes a vector of numbers. Find the closest candidate (L2 distance), then ask: is the best <b>clearly</b> better than the second best? If best ÷ second &lt; 0.75, accept.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="lbl2">Distances from the query (shorter = closer)</div>
+   <div class="fig" id="dmFig" style="min-height:200px"><svg id="dmSvg" role="img" aria-label="Distance bars"></svg></div>
+   <div class="lbl2" style="margin-top:10px">Ratio test: best ÷ second</div>
+   <div class="fig" id="rgFig" style="min-height:70px"><svg id="rgSvg" role="img" aria-label="Ratio gauge"></svg></div>
+  </div>
+  <div class="panel">
+   <div class="gin" style="grid-template-columns:auto minmax(0,1fr);align-items:center" id="dIn"></div>
+   <div class="btns"><button class="b2" data-dp="0">Doctor's question</button><button class="b2" data-dp="1">Repetitive texture</button></div>
+   <div class="verdict" id="dV">Accept A</div>
+   <div class="say" id="dSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Why 128 numbers? (S 37)</h2>
+  <div class="fig" id="dsFig" style="min-height:240px;max-width:300px"><svg id="dsSvg" role="img" aria-label="16 by 16 patch split into 4 by 4 cells each with an 8-direction histogram"></svg></div>
+  <p style="margin-top:10px">16×16 patch around the keypoint (already scaled and rotated) → <b>4×4 cells</b> → an <b>8-bin</b> gradient histogram in each cell (weighted by magnitude).</p>
+  <p class="big" style="color:var(--ink)">4 × 4 × 8 = 128</p>
+  <p>Then the vector is normalised (brightness invariance). It describes the <b>local patch</b>, not the whole image.</p>
+ </div>
+ <div>
+  <h2>Why a ratio test? (S 38)</h2>
+  <p>On repetitive texture (a building's windows), the best and second-best candidates are almost equally close. The "best" is then a guess, so we <b>reject</b> it. Press "Repetitive texture" above.</p>
+  <h2 style="margin-top:20px">What it's used for (S 39–45)</h2>
+  <p>SIFT matches survive scale, rotation, and moderate viewpoint and lighting change: <b>panorama stitching</b>, <b>3D reconstruction</b> (structure-from-motion, e.g. COLMAP), object recognition. Newer learned matchers (LoFTR) skip the detector.</p>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>L2 distances and the ratio test</h2>
+ <p>Uses the vectors above.</p>
+ <div id="dRows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Distance between descriptors"</b><span><code>d = √Σ(q − c)²</code>: subtract, square, add, square root. 0 = identical.</span></div>
+  <div><b>"Which is the match?"</b><span>The <b>smallest</b> d.</span></div>
+  <div><b>"Accept it?"</b><span><code>d_best / d_second &lt; 0.75</code> → accept, otherwise reject (ambiguous). Lowe used ≈ 0.8: use what the question gives.</span></div>
+ </div>
+ <div class="note"><b>Trap:</b> the ratio is best ÷ <b>second best</b>, not best ÷ worst. Sort the distances first.</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) q = [0.6, 0.8, 0.5, 0.3]; A = [0.8, 0.8, 0.5, 0.2], B = [0.4, 0, 0.3, 0.2], C = [0.4, 0.5, 1, 0.5]. Match?</summary>A: √(0.04 + 0 + 0 + 0.01) = <b>0.2236</b>. B: √(0.04 + 0.64 + 0.04 + 0.01) = 0.8544. C: √(0.04 + 0.09 + 0.25 + 0.04) = 0.6481. Best A, second C: 0.2236 / 0.6481 = <b>0.345 &lt; 0.75 → accept A</b>.</details>
+  <details class="sol"><summary>b) How long is a SIFT descriptor and why?</summary><b>128</b> = 4×4 cells × 8 orientation bins.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <div id="quiz4"></div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+ <h2>Chapter 11 on one screen</h2>
+ <div class="scroll"><table>
+  <thead><tr><th>Question says…</th><th>You do…</th></tr></thead>
+  <tbody>
+   <tr><td>"SSD match"</td><td>Σ(f − t)² for each patch → <b>smallest</b>.</td></tr>
+   <tr><td>"NCC match"</td><td>Σf·t / (√Σf²·√Σt²) → <b>biggest</b>. Ignores brightness.</td></tr>
+   <tr><td>"Why SIFT?"</td><td>Template matching fails under rotation, scale, occlusion.</td></tr>
+   <tr><td>"Blob / scale"</td><td>|NLoG| = σ²∇²G peaks at the blob's characteristic scale. Extremum vs 26 neighbours.</td></tr>
+   <tr><td>"DoG"</td><td>G(kσ) − G(σ): faster approximation of NLoG.</td></tr>
+   <tr><td>"Principal orientation"</td><td>8 bins of 45°, nearest bin, halfway → ½ each, 350° → 0°. Tallest bin.</td></tr>
+   <tr><td>"Descriptor length"</td><td>4×4 cells × 8 bins = 128.</td></tr>
+   <tr><td>"Match + ratio test"</td><td>L2 to each, best ÷ second &lt; 0.75 → accept.</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap"><a href="index.html">← Exam questions solved</a> · Made for my own revision of CSBP441 Chapter 11 (LN_11, Matching and SIFT; on the doctor's site this is "LN10"). Slide numbers follow the lecture file. Trust the slides and the doctor if anything differs.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const wait=ms=>new Promise(r=>setTimeout(r,matchMedia('(prefers-reduced-motion: reduce)').matches?0:ms));
+const n4=v=>(v<0?'−':'')+Math.abs(v).toFixed(4);
+const p=v=>v<0?'('+v+')':String(v);
+const M=s=>`<mark>${s}</mark>`;
+const fmt=v=>(+v.toFixed(4)).toLocaleString('en-US',{maximumFractionDigits:4});
+const row=(r,i,last)=>`<div class="crow${last?' end':''}"><span class="n">${i+1}</span><span class="fm">${r[0]}<br><code>${r[1]}</code></span><code>${r[2]}</code><span class="res">${r[3]}</span><span class="why">${r[4]}</span></div>`;
+const mkQuiz=(id,Q)=>{
+ $(id).innerHTML=Q.map((q,i)=>`<div class="q" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button data-j="${j}">${String.fromCharCode(65+j)}. ${o}</button>`).join('')}</div><div class="fb" aria-live="polite"></div></div>`).join('');
+ $(id).addEventListener('click',e=>{const b=e.target.closest('.opts button');if(!b)return;const box=b.closest('.q'),q=Q[box.dataset.i],j=+b.dataset.j;
+  box.querySelectorAll('.opts button').forEach(x=>{x.disabled=true;if(+x.dataset.j===q[2])x.classList.add('ok')});if(j!==q[2])b.classList.add('bad');
+  box.querySelector('.fb').innerHTML=(j===q[2]?'<b style="color:#2e8b47">✓ Correct.</b> ':'<b style="color:var(--coral)">✗ Not quite.</b> ')+q[3];});
+};
+
+/* idea 1: SSD vs NCC */
+const T=[8,2,8,7],P0=[[8,5,12,12],[5,7,3,4],[7,7,4,9]],NM=['A','B','C'],COL=['#e6f5c8','#ff6f59','#8fd3ff'];let pk=0;
+const pats=()=>{const k=+$('br').value;return P0.map((p,i)=>i?p:p.map(v=>+(v*k).toFixed(2)))};
+const sc=f=>{const ft=f.reduce((a,v,i)=>a+v*T[i],0),ff=f.reduce((a,v)=>a+v*v,0),tt=T.reduce((a,v)=>a+v*v,0);return{ft,ff,tt,ssd:f.reduce((a,v,i)=>a+(v-T[i])**2,0),ncc:ft/Math.sqrt(ff*tt)}};
+const f4=v=>+v.toFixed(4);
+const drawTM=()=>{const s=$('tmSvg'),W=s.clientWidth,H=s.clientHeight,P=pats(),mx=Math.max(14,...P.flat()),l=10,b=24,t=10,gw=(W-l*2)/4,bw=gw/5,Y=v=>H-b-v/mx*(H-b-t);
+ let o='';for(let i=0;i<4;i++){const x0=l+i*gw+bw*0.5;o+=`<rect x="${x0}" y="${Y(T[i])}" width="${bw}" height="${H-b-Y(T[i])}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/>`;
+  P.forEach((p,k)=>o+=`<rect x="${x0+bw*(k+1)}" y="${Y(p[i])}" width="${bw-3}" height="${H-b-Y(p[i])}" fill="${COL[k]}" rx="2"/>`);
+  o+=`<text x="${l+i*gw+gw/2}" y="${H-6}" text-anchor="middle">pixel ${i+1}</text>`}
+ o+=`<g transform="translate(${l},${t+4})"><rect width="12" height="12" fill="none" stroke="#fff" stroke-dasharray="3 2"/><text x="16" y="11">template</text>${NM.map((n,k)=>`<rect x="${90+k*44}" width="12" height="12" fill="${COL[k]}"/><text x="${106+k*44}" y="11">${n}</text>`).join('')}</g>`;
+ s.innerHTML=o;};
+new ResizeObserver(drawTM).observe($('tmFig'));
+const tmCalc=()=>{const P=pats(),S=P.map(sc),bs=S.reduce((m,x,i)=>x.ssd<S[m].ssd?i:m,0),bn=S.reduce((m,x,i)=>x.ncc>S[m].ncc?i:m,0);$('brV').textContent=(+$('br').value).toFixed(1);
+ $('tmTab').innerHTML='<thead><tr><th>Patch</th><th>values</th><th>SSD ↓</th><th>NCC ↑</th></tr></thead><tbody><tr><td><b>t</b></td><td>'+T.join(', ')+'</td><td></td><td></td></tr>'+S.map((x,i)=>`<tr><td><b style="color:${COL[i]}">${NM[i]}</b></td><td>${P[i].join(', ')}</td><td${i===bs?' style="background:#e6f5c8;color:#00463c;font-weight:700"':''}>${f4(x.ssd)}</td><td${i===bn?' style="background:#e6f5c8;color:#00463c;font-weight:700"':''}>${f4(x.ncc)}</td></tr>`).join('')+'</tbody>';
+ $('tmSay').innerHTML=`SSD picks <b>${NM[bs]}</b>, NCC picks <b>${NM[bn]}</b>. `+(bs!==bn?'They disagree: A has the template\'s <b>shape</b> but different brightness. NCC sees the shape; SSD only sees the number gaps.':'They agree here. Push A brighter or darker and SSD changes its mind; NCC barely moves.');
+ const x=S[pk],f=P[pk],R=[['SSD','Σ (f − t)²',f.map((v,i)=>`(${M(v)}−${T[i]})²`).join(' + '),'SSD = '+f4(x.ssd),'Smaller = closer numbers.'],
+  ['Σf·t','multiply pairs, add',f.map((v,i)=>`${M(v)}·${T[i]}`).join(' + '),f4(x.ft),'Raw correlation.'],
+  ['Σf² and Σt²','energies',f.map(v=>M(v)+'²').join(' + ')+' ; Σt² = 64+4+64+49',`${f4(x.ff)} ; ${x.tt}`,'Σt² is the same for every patch.'],
+  ['NCC','Σf·t / √(Σf²·Σt²)',`${f4(x.ft)} / √(${f4(x.ff)}·${x.tt}) = ${f4(x.ft)} / ${f4(Math.sqrt(x.ff*x.tt))}`,'NCC = '+f4(x.ncc),'Closer to 1 = same pattern.']];
+ $('tmRows').innerHTML=R.map((r,i)=>row(r,i,i===3)).join('');drawTM();};
+$('br').addEventListener('input',tmCalc);
+$('tmPick').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;pk=+b.dataset.k;$('tmPick').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));tmCalc()});
+tmCalc();
+
+mkQuiz('quiz1',[
+ ['For SSD template matching, which candidate is selected?',['The one with the lowest SSD','The one with the highest SSD','The brightest one'],0,'SSD measures difference: 0 = identical.'],
+ ['Normalized cross-correlation mainly reduces sensitivity to:',['overall brightness / energy differences','rotation','scale'],0,'Dividing by √Σf² cancels a brighter or darker copy.'],
+ ['True or False: template matching is naturally invariant to arbitrary rotation and scale changes.',['True','False'],1,'It fails under rotation, scale and occlusion: that\'s why SIFT.'],
+ ['Which task assigns one category to the whole image without locating objects?',['Classification','Detection','Segmentation'],0,'Detection adds boxes, segmentation labels every pixel.'],
+ ['True or False: NCC can reduce the effect of overall energy differences.',['True','False'],0,'That is exactly what the normalisation does.']
+]);
+
+/* idea 2: blob scale */
+const nlog=(r,sg)=>{const x=r*r/(sg*sg);return x*Math.exp(-x/2)};
+const drawBl=()=>{const r=+$('bR').value,sg=+$('bS').value;
+ {const s=$('blSvg'),W=s.clientWidth,H=s.clientHeight,k=Math.min(W,H)/2/9.5,cx=W/2,cy=H/2;
+  s.innerHTML=`<rect width="${W}" height="${H}" fill="#e6f5c8" rx="10"/><circle cx="${cx}" cy="${cy}" r="${r*k}" fill="#0b2f29"/><circle cx="${cx}" cy="${cy}" r="${sg*Math.SQRT2*k}" fill="none" stroke="#ff6f59" stroke-width="3" stroke-dasharray="6 4"/>`;}
+ {const s=$('cvSvg'),W=s.clientWidth,H=s.clientHeight,l=24,b=22,t=10,X=v=>l+(v-0.5)/6.5*(W-l-8),Y=v=>H-b-v/0.74*(H-b-t);let d='';
+  for(let v=0.5;v<=7.001;v+=0.05)d+=(d?'L':'M')+X(v).toFixed(1)+','+Y(nlog(r,v)).toFixed(1);
+  const pk=r/Math.SQRT2;
+  s.innerHTML=`<line x1="${l}" y1="${H-b}" x2="${W-8}" y2="${H-b}" stroke="#cfe3da"/><line x1="${l}" y1="${t}" x2="${l}" y2="${H-b}" stroke="#cfe3da"/>
+  <path d="${d}" fill="none" stroke="#e6f5c8" stroke-width="3"/>
+  <line x1="${X(pk)}" x2="${X(pk)}" y1="${t}" y2="${H-b}" stroke="#e6f5c8" stroke-dasharray="3 3" opacity=".6"/>
+  <circle cx="${X(sg)}" cy="${Y(nlog(r,sg))}" r="7" fill="#ff6f59" stroke="#fff" stroke-width="2"/>
+  <text x="${W-8}" y="${H-5}" text-anchor="end">σ →</text><text x="${X(pk)+5}" y="${t+12}" style="fill:#e6f5c8">peak</text>`;}
+ const pk=r/Math.SQRT2,rel=nlog(r,sg)/nlog(r,pk),st=Math.abs(sg-pk)<0.35?['Match! Strongest response','']:sg<pk?['Filter too small','bad']:['Filter too big','bad'];
+ $('rV').textContent=r;$('sV').textContent=sg.toFixed(1);$('blV').textContent=st[0];$('blV').className='verdict '+st[1];
+ $('blSay').innerHTML=`Response = <b>${Math.round(rel*100)}%</b> of the best. The peak is at σ ≈ <b>${pk.toFixed(1)}</b>: a bigger blob peaks at a bigger σ. That σ is the blob's size label.`;};
+['bR','bS'].forEach(i=>$(i).addEventListener('input',drawBl));
+new ResizeObserver(drawBl).observe($('blFig'));new ResizeObserver(drawBl).observe($('cvFig'));
+
+const XP=[[[[1,2,1],[2,4,2],[1,2,1]],[[3,4,3],[5,7,4],[3,5,3]],[[2,3,2],[3,5,3],[2,3,2]]],
+ [[[1,2,1],[2,4,2],[1,2,1]],[[3,4,3],[5,7,4],[3,5,3]],[[3,4,3],[4,8,4],[3,4,3]]],
+ [[[1,1,1],[1,2,1],[1,1,1]],[[2,3,2],[3,5,3],[2,3,2]],[[1,2,1],[2,3,2],[1,2,1]]]];
+const XT=6,SG=[1,2,4];
+const xSet=k=>{const L=XP[k],c=L[1][1][1],own=L[1].flat().filter((_,i)=>i!==4),up=L[2].flat(),dn=L[0].flat(),mo=Math.max(...own),mu=Math.max(...up),md=Math.max(...dn),ok=c>mo&&c>mu&&c>md&&c>XT;
+ $('xs').innerHTML=L.map((g,li)=>`<div><small>σ = ${SG[li]}${li===1?' (centre layer)':''}</small><div class="mat" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:6px">${g.flat().map((v,i)=>`<span style="${li===1&&i===4?'background:#ff6f59;color:#fff;font-weight:700':v>=c&&!(li===1&&i===4)?'outline:3px solid #ff6f59':''}">${v}</span>`).join('')}</div></div>`).join('');
+ const R=[['Same scale','centre vs 8 neighbours',`${M(c)} vs max ${mo}`,c>mo?'✓ bigger':'✗',`8 values at σ = 2.`],
+  ['Scale above','centre vs 9 values',`${M(c)} vs max ${mu}`,c>mu?'✓ bigger':'✗',c>mu?'9 values at σ = 4.':'σ = 4 has a bigger value → the blob is better described at another scale.'],
+  ['Scale below','centre vs 9 values',`${M(c)} vs max ${md}`,c>md?'✓ bigger':'✗','9 values at σ = 1.'],
+  ['Threshold','centre &gt; T',`${M(c)} &gt; ${XT}?`,c>XT?'✓':'✗',c>XT?'Strong enough.':'Too weak (low contrast) → thrown away.'],
+  ['Decision','all 26 + T','',ok?'Blob at σ = 2':'Not a keypoint',ok?'σ = 2 is its characteristic scale.':'Fails at least one check.']];
+ $('xRows').innerHTML=R.map((r,i)=>row(r,i,i===4)).join('');};
+document.querySelectorAll('[data-xp]').forEach(b=>b.onclick=()=>xSet(+b.dataset.xp));xSet(0);
+
+mkQuiz('quiz2',[
+ ['Why is a blob a useful interest point?',['It is distinctive and has a characteristic scale (size)','It is always bright','It has no gradients'],0,'Unique + comes with its own size.'],
+ ['How are blobs detected in scale-space?',['Local extrema of the normalised LoG / DoG over space and scale (26 neighbours)','The brightest pixel in the image','Edges in one direction'],0,'8 in the same scale + 9 above + 9 below.'],
+ ['The Difference of Gaussians is used in SIFT as:',['a faster approximation of the normalised LoG','a colour filter','a matching score'],0,'Subtracting two blurs is cheap and already scale-normalised.'],
+ ['True or False: a flat patch is usually a strong interest point because it has many distinctive gradients.',['True','False'],1,'Flat = almost no gradients, nothing distinctive.'],
+ ['True or False: SIFT searches only within one image scale.',['True','False'],1,'It searches across many σ (scale-space).'],
+ ['True or False: a blob can have a characteristic scale that helps identify its size.',['True','False'],0,'The σ where |NLoG| peaks.']
+]);
+
+/* idea 3: orientation histogram */
+const AP=['10, 30, 60, 80, 210, 95, 215, 240, 345, 0, 20, 50, 300, 320, 340, 5','350, 6, 13, 351, 7, 12, 356, 16, 358, 90, 96, 179','22.5, 67.5, 100, 95, 290, 200'];
+const binIt=a=>{a=((a%360)+360)%360;const d=a/45,f=d-Math.floor(d);return Math.abs(f-0.5)<1e-9?[[Math.floor(d)%8,0.5],[(Math.floor(d)+1)%8,0.5]]:[[Math.round(d)%8,1]]};
+const roData=()=>{const A=$('angs').value.split(/[,\s]+/).filter(x=>x!=='').map(Number).filter(v=>!isNaN(v)),H=Array(8).fill(0),who=[...Array(8)].map(()=>[]);
+ A.forEach(a=>binIt(a).forEach(([b,w])=>{H[b]+=w;who[b].push(w<1?a+' (½)':String(a))}));return{A,H,who}};
+const roCalc=()=>{const{A,H,who}=roData(),mx=Math.max(...H),top=H.map((v,i)=>v===mx&&mx>0?i:-1).filter(i=>i>=0);
+ {const sv=$('roSvg'),W=sv.clientWidth,Hh=sv.clientHeight,cx=W/2,cy=Hh/2,R=Math.min(W,Hh)/2-26;let o='';
+  for(let r=1;r<=3;r++)o+=`<circle cx="${cx}" cy="${cy}" r="${R*r/3}" fill="none" stroke="#2f7a6c"/>`;
+  H.forEach((v,b)=>{const a0=(b*45-22.5)*Math.PI/180,a1=(b*45+22.5)*Math.PI/180,rr=mx?R*v/mx:0,pt=a=>`${cx+rr*Math.cos(a)},${cy-rr*Math.sin(a)}`;
+   if(v)o+=`<path d="M${cx},${cy} L${pt(a0)} A${rr},${rr} 0 0 0 ${pt(a1)} Z" fill="${top.includes(b)?'#e6f5c8':'rgba(255,111,89,.75)'}" stroke="#063a32"/>`;
+   const lx=cx+(R+14)*Math.cos(b*Math.PI/4),ly=cy-(R+14)*Math.sin(b*Math.PI/4);o+=`<text x="${lx}" y="${ly+4}" text-anchor="middle">${b*45}°</text>`});
+  A.forEach(a=>{const r=a*Math.PI/180;o+=`<line x1="${cx}" y1="${cy}" x2="${cx+R*0.95*Math.cos(r)}" y2="${cy-R*0.95*Math.sin(r)}" stroke="#fff" stroke-width="1.2" opacity=".45"/>`});
+  sv.innerHTML=o;}
+ $('roV').textContent=top.length?'Principal '+top.map(b=>b*45+'°').join(' / '):'No angles';$('roV').className='verdict'+(top.length>1?' bad':'');
+ $('roSay').innerHTML=`${A.length} angles. Tallest bin: <b>${top.map(b=>b*45+'°').join(', ')}</b> with ${mx}.`+(top.length>1?' Tie: more than one tallest bin.':' Rotate the patch so this direction points north.');
+ const R=H.map((v,b)=>[`Bin ${b*45}°`,`${b*45-22.5<0?337.5:b*45-22.5}° – ${b*45+22.5}°`,who[b].length?who[b].map(M).join(', '):'—',String(v),top.includes(b)?'Tallest → principal orientation.':b===0&&who[0].some(x=>parseFloat(x)>300)?'Includes wrap-around angles near 360°.':'']);
+ $('roRows').innerHTML=R.map((r,i)=>row(r,i,i===7)).join('');};
+$('angs').addEventListener('input',roCalc);
+document.querySelectorAll('[data-ap]').forEach(b=>b.onclick=()=>{$('angs').value=AP[+b.dataset.ap];roCalc()});
+new ResizeObserver(roCalc).observe($('roFig'));$('angs').value=AP[0];roCalc();
+
+mkQuiz('quiz3',[
+ ['How does SIFT choose a principal orientation?',['The tallest bin of a histogram of gradient directions in the patch','The direction of the brightest pixel','Always 0°'],0,'Histogram of gradient directions → peak.'],
+ ['True or False: the principal orientation helps SIFT compensate for image rotation.',['True','False'],0,'Every patch is rotated so its principal direction points the same way.'],
+ ['With 45° bins, which bin does 345° go into?',['0°','315°','Both, 0.5 each'],0,'345 is 15° from 360 = 0°, but 30° from 315°.'],
+ ['With 45° bins, where does 67.5° go?',['0.5 to 45° and 0.5 to 90°','All to 45°','All to 90°'],0,'Exactly halfway → split.']
+]);
+
+/* idea 4: matching */
+const DP=[[[0.6,0.8,0.5,0.3],[0.8,0.8,0.5,0.2],[0.4,0,0.3,0.2],[0.4,0.5,1,0.5]],[[0.5,0.5,0.5,0.5],[0.6,0.5,0.45,0.5],[0.4,0.6,0.5,0.5],[0,0.1,1,1]]];
+const DN=['q','A','B','C'],DTH=0.75;
+$('dIn').innerHTML=DN.map((n,i)=>`<b style="color:${i?'#e6f5c8':'#ff8b7a'}">${n}</b><input id="dv${i}" aria-label="vector ${n}" style="text-align:left">`).join('');
+const dVec=i=>$('dv'+i).value.split(/[,\s]+/).filter(x=>x!=='').map(Number);
+const dCalc=()=>{const q=dVec(0),C=[1,2,3].map(dVec),D=C.map(c=>Math.sqrt(q.reduce((a,v,i)=>a+(v-(c[i]||0))**2,0))),ord=[0,1,2].sort((a,b)=>D[a]-D[b]),b1=ord[0],b2=ord[1],ratio=D[b2]?D[b1]/D[b2]:1,ok=ratio<DTH,f=v=>+v.toFixed(4);
+ {const sv=$('dmSvg'),W=sv.clientWidth,H=sv.clientHeight,mx=Math.max(...D,0.01),l=30,bh=(H-20)/3;
+  sv.innerHTML=D.map((d,i)=>{const y=10+i*bh,w=(W-l-70)*d/mx,c=i===b1?'#e6f5c8':i===b2?'#ffd2c9':'rgba(255,111,89,.6)';return`<text x="4" y="${y+bh/2+5}" style="font-weight:700">${DN[i+1]}</text><rect x="${l}" y="${y+6}" width="${Math.max(w,2)}" height="${bh-14}" rx="5" fill="${c}"/><text x="${l+w+8}" y="${y+bh/2+5}">${f(d)}${i===b1?' best':i===b2?' 2nd':''}</text>`}).join('');}
+ {const sv=$('rgSvg'),W=sv.clientWidth,H=sv.clientHeight,X=v=>12+Math.min(v,1)*(W-24);
+  sv.innerHTML=`<rect x="12" y="20" width="${X(DTH)-12}" height="16" rx="8" fill="#e6f5c8"/><rect x="${X(DTH)}" y="20" width="${W-12-X(DTH)}" height="16" rx="8" fill="rgba(255,111,89,.75)"/>
+  <text x="${X(DTH)}" y="14" text-anchor="middle">0.75</text><text x="12" y="${H-6}">0 accept</text><text x="${W-12}" y="${H-6}" text-anchor="end">reject 1</text>
+  <circle cx="${X(ratio)}" cy="28" r="10" fill="#fff" stroke="#00463c" stroke-width="3"/><text x="${X(ratio)}" y="${H-6}" text-anchor="middle" style="font-weight:700">${ratio.toFixed(3)}</text>`;}
+ $('dV').textContent=ok?'Accept '+DN[b1+1]:'Reject (ambiguous)';$('dV').className='verdict'+(ok?'':' bad');
+ $('dSay').innerHTML=`Best ${DN[b1+1]} = ${f(D[b1])}, second ${DN[b2+1]} = ${f(D[b2])}. Ratio = ${ratio.toFixed(3)} ${ok?'&lt;':'≥'} 0.75 → ${ok?'the best is <b>clearly</b> closer, keep the match.':'too close to call, <b>throw it away</b>.'}`;
+ const R=C.map((c,k)=>[`d(q, ${DN[k+1]})`,'√Σ(q − c)²','√('+q.map((v,i)=>`(${v}−${M(c[i]??0)})²`).join(' + ')+')',f(D[k]),k===b1?'Smallest → best match.':k===b2?'Second smallest.':''])
+  .concat([['Ratio test','d_best / d_second',`${f(D[b1])} / ${f(D[b2])}`,ratio.toFixed(3),ok?'&lt; 0.75 → accept.':'≥ 0.75 → reject.']]);
+ $('dRows').innerHTML=R.map((r,i)=>row(r,i,i===3)).join('');};
+const dSet=k=>{DP[k].forEach((v,i)=>$('dv'+i).value=v.join(', '));dCalc()};
+document.querySelectorAll('#dIn input').forEach(i=>i.addEventListener('input',dCalc));
+document.querySelectorAll('[data-dp]').forEach(b=>b.onclick=()=>dSet(+b.dataset.dp));
+new ResizeObserver(dCalc).observe($('dmFig'));dSet(0);
+{let sd=11;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;const sv=$('dsSvg');const draw=()=>{const W=sv.clientWidth,H=sv.clientHeight,S=Math.min(W,H)-4,c=S/4;sd=11;let o=`<rect x="2" y="2" width="${S}" height="${S}" fill="#0b2f29" rx="8"/>`;
+ for(let i=0;i<4;i++)for(let j=0;j<4;j++){const cx=2+c*j+c/2,cy=2+c*i+c/2;o+=`<rect x="${2+c*j}" y="${2+c*i}" width="${c}" height="${c}" fill="none" stroke="#2f7a6c"/>`;
+  for(let b=0;b<8;b++){const a=b*Math.PI/4,L=c*0.42*(0.2+0.8*rnd());o+=`<line x1="${cx}" y1="${cy}" x2="${cx+L*Math.cos(a)}" y2="${cy-L*Math.sin(a)}" stroke="${b%2?'#ff6f59':'#e6f5c8'}" stroke-width="2.2" stroke-linecap="round"/>`}}
+ sv.innerHTML=o};new ResizeObserver(draw).observe($('dsFig'));}
+
+mkQuiz('quiz4',[
+ ['A SIFT descriptor is built mainly from:',['histograms of local gradient orientations around the keypoint','the average colour of the whole image','pixel coordinates'],0,'4×4 cells × 8-bin orientation histograms.'],
+ ['True or False: a SIFT descriptor describes the entire image with one global average colour.',['True','False'],1,'It describes a small local patch with gradients.'],
+ ['True or False: descriptor distances can be used to rank possible feature matches.',['True','False'],0,'Smallest L2 distance = best candidate.'],
+ ['Which is a practical application of SIFT matching?',['Panorama stitching','Spell-checking','Audio compression'],0,'Also 3D reconstruction and object recognition.'],
+ ['Best distance 0.30, second 0.35. With threshold 0.75, the match is…',['rejected (0.857 ≥ 0.75)','accepted'],0,'Too close to the second best: ambiguous.']
+]);
+
+const ideas=['Template matching: SSD vs NCC','Blobs, scale and DoG','Principal orientation histogram','128-number descriptor + ratio test'];
+const NOW=3;$('road').innerHTML=ideas.map((t,i)=>i<=NOW?`<li class="${i===NOW?'now':''}"><a href="#${i?'idea'+(i+1):'top'}"><b>Idea ${i+1}${i===NOW?' · new':' · done'}</b>${t}</a></li>`:`<li><b>Idea ${i+1}</b>${t}</li>`).join('');
+}
+</script>
+</body>
+</html>

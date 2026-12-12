@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 8 training lab</title>
+<meta name="claude:search" content="An interactive study page for Chapter 8 of an applied computer vision course: how a neural network is trained. You press a button and watch one weight go around the training loop (forward pass, loss, backprop, update) while the loss shrinks, then compare training from scratch with fine-tuning. Deep green lab-panel look with lime highlights, built one idea at a time with quick-check questions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday (study), lively but clear
+   IDEA a lab bench: one live network you poke and watch learn
+   PICTURE the training loop as a ring of 4 stations with the weight's dial in the middle, running live
+   COLOUR deep green #00463c ground, white, lime #e6f5c8 for "active", coral #ff6f59 for error/loss
+   TYPE Inter Tight 800 display + Inter text
+   LAYOUT laptop: title row, then the ring (left, large) beside the readout panel; phone: title, ring as a list, readout */
+:root{color-scheme:light;--bg:light-dark(#ffffff,#0c1512);--ink:light-dark(#10201c,#e6eee9);--muted:light-dark(#4b5d57,#9cb0a8);--line:light-dark(#d5dfdb,#24322d);--panel:light-dark(#f2f7f4,#13201b);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--teal:light-dark(#00695a,#7fd6c2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:800;margin-bottom:12px}
+h3{font-size:20px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--g);color:#fff}
+.hero .sub{color:#cfe3da;font-size:18px;margin-top:10px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px;margin-bottom:28px}
+.chip{display:inline-block;background:var(--lime);color:var(--g);font-weight:700;border-radius:99px;padding:3px 12px;font-size:14px;margin-bottom:12px}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:stretch}
+.ring{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr auto;gap:14px;min-height:460px}
+.ring>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.st{position:relative;z-index:1;background:#0b5a4d;border:1.5px solid #2f7a6c;border-radius:14px;padding:12px 14px;transition:background .25s,color .25s,transform .25s}
+.st b{display:block;font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:17px}
+.st code{font:500 14px/1.4 ui-monospace,Menlo,monospace;color:#cfe3da;display:block;margin-top:2px}
+.st .v{font:700 20px "Inter Tight",Inter,system-ui,sans-serif;margin-top:6px;white-space:nowrap}
+.st.on{background:var(--lime);color:var(--g);border-color:var(--lime);transform:scale(1.04)}
+.st.on code{color:#185c4f}
+.s1{grid-column:2;grid-row:1}.s2{grid-column:3;grid-row:2;align-self:center}.s3{grid-column:2;grid-row:3}.s4{grid-column:1;grid-row:2;align-self:center}
+.core{grid-column:2;grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:1}
+.core svg{width:100%;max-width:200px;height:auto}
+.core .w{font:800 30px "Inter Tight",Inter,system-ui,sans-serif;white-space:nowrap}
+.core small{color:#cfe3da;font-size:14px}
+.panel{background:#0b5a4d;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.meter{font-size:15px}
+.meter .row{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.track{height:16px;border-radius:9px;background:#063a32;overflow:hidden;position:relative}
+.fill{height:100%;border-radius:9px;transition:width .45s}
+.target{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;right:0}
+.hist{display:flex;align-items:end;gap:4px;height:90px;border-bottom:1px solid #2f7a6c}
+.hist i{flex:1;background:var(--coral);border-radius:3px 3px 0 0;min-height:2px;transition:height .4s}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+button{font:600 16px Inter,sans-serif;border-radius:12px;padding:11px 18px;min-height:44px;cursor:pointer;border:2px solid transparent}
+.b1{background:var(--lime);color:var(--g)}.b1:hover{background:#fff}
+.b2{background:transparent;color:#fff;border-color:#4f8f82}.b2:hover{border-color:#fff}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.say{min-height:3.2em;font-size:15.5px;color:#e9f3ee;background:#063a32;border-radius:12px;padding:10px 12px}
+.say b{color:var(--lime)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.steps li::before{content:counter(s);font:800 30px/1 "Inter Tight",Inter,system-ui,sans-serif;color:var(--teal)}
+.steps p{margin:2px 0 0}
+.note{border-left:4px solid var(--coral);background:var(--panel);padding:12px 16px;border-radius:0 12px 12px 0;margin:16px 0}
+.net{display:flex;gap:10px;align-items:stretch;margin:16px 0 10px}
+.layer{flex:1;border-radius:14px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid var(--line);transition:background .3s,border-color .3s}
+.layer .dots{display:flex;flex-direction:column;gap:6px;align-items:center;flex:1;justify-content:center}
+.layer .dots i{width:16px;height:16px;border-radius:50%;background:var(--muted);transition:background .3s}
+.layer span{font-size:13px;text-align:center;line-height:1.25;color:var(--muted)}
+.layer em{font-style:normal;font:700 13px Inter;padding:2px 8px;border-radius:99px}
+.layer.train{border-color:var(--coral);background:color-mix(in srgb,var(--coral) 10%,transparent)}
+.layer.train .dots i{background:var(--coral)}.layer.train em{background:var(--coral);color:#fff}
+.layer.frozen{background:var(--panel)}
+.layer.frozen .dots i{background:var(--teal)}.layer.frozen em{background:var(--teal);color:var(--bg)}
+.toggle{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.toggle button{background:transparent;color:var(--ink);padding:9px 16px}
+.toggle button[aria-pressed=true]{background:var(--g);color:#fff}
+.bars .row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.bars .t{height:14px;background:var(--panel);border-radius:8px;overflow:hidden}
+.bars .t i{display:block;height:100%;background:var(--g);border-radius:8px;transition:width .5s}
+:root[data-theme=dark] .bars .t i{background:var(--teal)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bars .t i{background:var(--teal)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:16px}
+.quiz{background:var(--panel)}
+.q{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.q .opts{display:grid;gap:8px;margin-top:10px}
+.q .opts button{text-align:left;background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-weight:500}
+.q .opts button:hover:not(:disabled){border-color:var(--teal)}
+.q .opts button.ok{background:#d9f2dc;border-color:#2e8b47;color:#0f3d1c}
+.q .opts button.bad{background:#ffe1dc;border-color:var(--coral);color:#6b1a0e}
+.fb{margin-top:10px;font-size:15.5px}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:10px;list-style:none;padding:0;margin:14px 0 0}
+.road li{border:1.5px dashed var(--line);border-radius:12px;padding:10px 14px;color:var(--muted);font-size:15px}
+.road li.now{border:2px solid var(--g);color:var(--ink);background:var(--panel)}
+:root[data-theme=dark] .road li.now{border-color:var(--teal)}
+.road b{display:block;color:inherit}
+.road a{color:inherit;text-decoration:none;display:block}
+footer{font-size:14px;color:var(--muted)}
+.verdict{align-self:flex-start;background:var(--lime);color:var(--g);font:800 22px "Inter Tight",Inter,sans-serif;border-radius:12px;padding:6px 14px}
+.verdict.bad{background:var(--coral);color:#fff}
+.deg{display:block;margin:12px 4px 10px;font-size:16px}
+.deg span{display:block;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:#e6f5c8;height:32px}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig svg text{font:13px Inter,sans-serif;fill:#cfe3da;paint-order:stroke;stroke:#0b5a4d;stroke-width:4px}
+.bars2 .row{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0;font-size:14.5px}
+.bars2 .t{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}.bars2 .t i{display:block;height:100%;border-radius:6px}
+[hidden]{display:none!important}
+.hero .toggle button[aria-pressed=true]{background:var(--lime);color:var(--g)!important}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.cells i{aspect-ratio:1;border-radius:5px;background:#2f7a6c;transition:background .2s,transform .2s}
+.cells i.on{background:var(--lime);transform:scale(1.12)}.cells i.done{background:#5e9c8f}
+textarea{display:block;width:100%;margin-top:6px;font:15px ui-monospace,Menlo,monospace;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.wgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wgrid label{display:flex;flex-direction:column;gap:3px;font-size:14px;color:#cfe3da}
+.wgrid input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#063a32;color:#fff}
+.nn circle{transition:fill .3s}
+.cheat{background:var(--lime);color:var(--g);border-radius:14px;padding:12px 16px;font:700 18px/1.7 "Inter Tight",Inter,sans-serif}
+#bpTable td,#bpTable th{white-space:nowrap}#bpTable td.ch{color:var(--teal);font-weight:700}
+.exsteps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:e}
+.exsteps li{counter-increment:e;background:#0b5a4d;border-radius:12px;padding:10px 14px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.exsteps li::before{content:counter(e);font:800 20px "Inter Tight",Inter,sans-serif;color:var(--lime)}
+.exsteps .a{grid-column:2/-1;font-size:15px;color:#e9f3ee;background:#063a32;border-radius:9px;padding:8px 10px;display:none}
+.exsteps li.open .a{display:block}.exsteps li.open{outline:2px solid var(--lime)}
+.exsteps button{padding:6px 14px;min-height:36px;font-size:15px}
+.calc{background:var(--panel)}
+.calc .chip{background:var(--g);color:#fff}
+mark{background:color-mix(in srgb,var(--coral) 24%,transparent);color:inherit;border-radius:4px;padding:0 3px}
+.cgrid{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:28px;align-items:start;margin-top:18px}
+.inputs{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;position:sticky;top:12px}
+.inputs label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-weight:600}
+.inputs input{font:16px Inter,sans-serif;width:6.5em;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.lbl{font-weight:600;margin-bottom:6px}
+.b3{background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-size:15px;padding:8px 12px;min-height:40px}.b3:hover{border-color:var(--teal)}
+.crow{display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,1.3fr) auto;gap:6px 14px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.crow .n{font:800 26px/1 "Inter Tight",Inter,sans-serif;color:var(--teal);grid-row:span 2}
+.crow .fm{font-weight:600}
+.crow code,.when code{font:500 15px ui-monospace,Menlo,monospace}
+.crow .res{background:var(--g);color:#fff;font:700 17px "Inter Tight",Inter,sans-serif;border-radius:10px;padding:6px 12px;white-space:nowrap;justify-self:end}
+.crow .why{grid-column:2/-1;font-size:14px;color:var(--muted)}
+.crow.end{border-color:var(--teal);border-width:2px}
+.when{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:10px}
+.when div{background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--g);border-radius:12px;padding:14px}
+:root[data-theme=dark] .when div{border-top-color:var(--teal)}
+.when b{display:block;margin-bottom:6px}
+.when span{font-size:15px}
+details.sol{border-top:1px solid var(--line);padding:10px 0}
+details.sol summary{cursor:pointer;font-weight:600;color:var(--teal)}
+@media(max-width:820px){.lab,.grid2,.cgrid{grid-template-columns:minmax(0,1fr)}.inputs{position:static}}
+@media(max-width:600px){.crow{grid-template-columns:32px minmax(0,1fr)}.crow .n{grid-row:span 4}.crow .res{justify-self:start}.crow .why{grid-column:2}}
+@media(max-width:600px){
+ .ring{display:flex;flex-direction:column;min-height:0}.ring>svg{display:none}
+ .core{order:-1;flex-direction:row;gap:14px;justify-content:flex-start}.core svg{max-width:120px}
+ .bars .row{grid-template-columns:7em minmax(0,1fr) 4.6em;font-size:14px}
+ .net{gap:5px}.layer span{font-size:11.5px}
+ table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="band hero" id="top">
+<div class="wrap">
+ <div class="top">
+  <div>
+   <span class="chip">Chapter 8 · Idea 1 of 8</span> <a class="chip" href="#idea8" style="background:transparent;color:#e6f5c8;border:1.5px solid #e6f5c8;text-decoration:none">Jump to Idea 8 ↓</a>
+   <h1>Training is a loop that turns knobs</h1>
+   <p class="sub">Press <b>Run one loop</b> and watch one weight learn. Everything in Chapter 8 is one of these four stations, done in more detail.</p>
+  </div>
+ </div>
+
+ <div class="lab">
+  <div class="ring" id="ring">
+   <svg id="ringSvg" aria-hidden="true"></svg>
+   <div class="st s1" id="st1"><b>1 · Forward pass</b><code>ŷ = σ(w · x)</code><div class="v" id="v1">ŷ = ?</div></div>
+   <div class="st s2" id="st2"><b>2 · Loss</b><code>L = −ln(ŷ)  (y = 1)</code><div class="v" id="v2">L = ?</div></div>
+   <div class="st s3" id="st3"><b>3 · Backprop</b><code>∂L/∂w = (ŷ − y) · x</code><div class="v" id="v3">grad = ?</div></div>
+   <div class="st s4" id="st4"><b>4 · Update</b><code>w ← w − η · ∂L/∂w</code><div class="v" id="v4">w = ?</div></div>
+   <div class="core">
+    <svg viewBox="0 0 200 116" aria-hidden="true">
+     <path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="#2f7a6c" stroke-width="14" stroke-linecap="round"/>
+     <path d="M100 20 A80 80 0 0 1 180 100" fill="none" stroke="#e6f5c8" stroke-width="14" stroke-linecap="round" opacity=".35"/>
+     <line id="needle" x1="100" y1="100" x2="100" y2="34" stroke="#ff6f59" stroke-width="6" stroke-linecap="round" style="transition:transform .5s;transform-origin:100px 100px"/>
+     <circle cx="100" cy="100" r="10" fill="#fff"/>
+    </svg>
+    <div><div class="w" id="wBig">w = −3.000</div><small>the knob (weight)</small></div>
+   </div>
+  </div>
+
+  <div class="panel">
+   <div class="meter">
+    <div class="row"><span>Prediction ŷ</span><b id="mY">0.047</b></div>
+    <div class="track"><div class="fill" id="fY" style="background:var(--lime)"></div><div class="target" title="target y = 1"></div></div>
+    <div class="row" style="margin-top:4px;color:#cfe3da;font-size:13.5px"><span>0</span><span>target y = 1 ▸</span></div>
+   </div>
+   <div class="meter">
+    <div class="row"><span>Loss after each loop</span><b id="mL">3.049</b></div>
+    <div class="hist" id="hist"></div>
+   </div>
+   <div class="say" id="say">The network starts with a bad weight (w = −3), so it predicts <b>0.047</b> when the answer is <b>1</b>. Let's fix that.</div>
+   <div class="btns">
+    <button class="b1" id="go">Run one loop</button>
+    <button class="b2" id="go5">Run 5 loops fast</button>
+    <button class="b2" id="reset">Start over</button>
+   </div>
+  </div>
+ </div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>What you just watched</h2>
+  <p>A network is a big formula full of knobs: the <b>weights</b> (w, v) and <b>biases</b> (b). Before training they are random, so its answers are garbage. Training repeats four steps until the answers are good.</p>
+  <p>The demo is the smallest network possible: one input x = 1, one weight w, a sigmoid, and the true answer y = 1. Learning rate η = 1.</p>
+  <div class="note"><b>Notice the loss bars.</b> Each loop the loss drops, but by less each time. When ŷ is close to y the gradient (ŷ − y) is tiny, so the steps get tiny. That is gradient descent slowing down near the bottom.</div>
+ </div>
+ <ol class="steps">
+  <li><div><h3>Forward pass</h3><p>Push the input through the network with the current weights to get a prediction ŷ. Nothing is learned here; you just compute.</p></div></li>
+  <li><div><h3>Loss</h3><p>One number that says how wrong ŷ is. Small when ŷ is near y, huge when it is far. Idea 3 covers which loss to use.</p></div></li>
+  <li><div><h3>Backprop</h3><p>For every knob, ask: "if I turn this up a tiny bit, does the loss go up or down, and how much?" That answer is the gradient. Idea 7 is all about this.</p></div></li>
+  <li><div><h3>Update</h3><p>Turn every knob a small step against its gradient (downhill). The step size is the learning rate η. Idea 4 explains why.</p></div></li>
+ </ol>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>One loop by hand, step by step</h2>
+ <p>Change the numbers on the left: every line on the right redoes itself. The <mark>highlighted</mark> parts are the numbers you plug in. Exam answers use <b>4 decimals</b>.</p>
+ <div class="cgrid">
+  <div class="inputs">
+   <label for="cw">Weight w <input id="cw" type="number" step="0.1" value="-3"></label>
+   <label for="cx">Input x <input id="cx" type="number" step="0.5" value="1"></label>
+   <label for="ceta">Learning rate η <input id="ceta" type="number" step="0.1" value="1"></label>
+   <div class="lbl">True answer y</div>
+   <div class="toggle" role="group" aria-label="True answer"><button id="cy0" aria-pressed="false">y = 0</button><button id="cy1" aria-pressed="true">y = 1</button></div>
+   <div class="btns" style="margin-top:14px"><button class="b3" id="pDemo">Demo numbers</button><button class="b3" id="pPrac">Practice numbers</button></div>
+  </div>
+  <div id="crows"></div>
+ </div>
+
+ <h3 style="margin-top:28px">When to use what</h3>
+ <div class="when">
+  <div><b>"Find the output / prediction"</b><span>Two moves: z = w·x (+ b if there is one), then ŷ = 1 ÷ (1 + e<sup>−z</sup>). ŷ &gt; 0.5 → class 1.</span></div>
+  <div><b>"Find the loss" (BCE)</b><span>Look at y first. y = 1 → <code>−ln(ŷ)</code>. y = 0 → <code>−ln(1 − ŷ)</code>. Always ln, never log.</span></div>
+  <div><b>"Find the gradient of a weight"</b><span><code>(ŷ − y) × the input that weight multiplies</code>. For a bias the input is 1, so it's just (ŷ − y).</span></div>
+  <div><b>"Find the new weight"</b><span><code>new = old − η × gradient</code>. Negative gradient → weight goes up.</span></div>
+ </div>
+ <div class="note"><b>Where people lose marks:</b> writing y − ŷ instead of ŷ − y (flips every sign) · using log instead of ln · forgetting that x = 0 makes that weight's gradient 0 · rounding too early (keep 4 decimals until the end).</div>
+
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <p style="margin:0"><b>w = 0.5, x = 2, y = 0, η = 0.5.</b> Find ŷ, the loss, the gradient and the new w. Do it on paper first, then open each step.</p>
+  <details class="sol"><summary>Step 1 · z and ŷ</summary>z = 0.5 × 2 = 1 → ŷ = 1 ÷ (1 + e<sup>−1</sup>) = <b>0.7311</b> (says class 1, but y = 0: wrong).</details>
+  <details class="sol"><summary>Step 2 · loss</summary>y = 0, so L = −ln(1 − 0.7311) = −ln(0.2689) = <b>1.3133</b></details>
+  <details class="sol"><summary>Step 3 · gradient</summary>(ŷ − y) · x = (0.7311 − 0) × 2 = <b>1.4621</b> (positive → w must go down)</details>
+  <details class="sol"><summary>Step 4 · new w</summary>0.5 − 0.5 × 1.4621 = <b>−0.2311</b>. Press "Practice numbers" above to see it all worked.</details>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+ <h2>From scratch or fine-tuning? <span style="color:var(--muted);font-weight:600;font-size:.55em">S 4–5</span></h2>
+ <p>The loop is the same. The only difference is <b>where the knobs start</b> and <b>which ones you let move</b>.</p>
+ <div class="toggle" role="group" aria-label="Training mode">
+  <button id="mScratch" aria-pressed="false">From scratch</button>
+  <button id="mFine" aria-pressed="true">Fine-tuning</button>
+ </div>
+ <div class="net" id="net"></div>
+ <div class="grid2">
+  <div>
+   <p id="modeText"></p>
+   <div class="bars" id="bars"></div>
+   <p style="font-size:14px;color:var(--muted)">Bar lengths are a rough picture, not exact figures.</p>
+  </div>
+  <div class="scroll"><table>
+   <thead><tr><th></th><th>From scratch</th><th>Fine-tuning</th></tr></thead>
+   <tbody>
+    <tr><td>Start weights</td><td>Random</td><td>Copied from a net trained on a huge dataset (e.g. ImageNet)</td></tr>
+    <tr><td>Data needed</td><td>A lot</td><td>A little</td></tr>
+    <tr><td>Time</td><td>Long</td><td>Short</td></tr>
+    <tr><td>What trains</td><td>Every layer</td><td>Usually the last layers; early ones frozen</td></tr>
+   </tbody></table></div>
+ </div>
+ <div class="note"><b>Why it works:</b> early layers of any vision network learn edges, corners and textures, which every image task needs. Only the last layers are task-specific ("cat or dog?"). <b>Exam phrasing:</b> "small dataset" → answer <b>fine-tuning</b> (transfer learning).</div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Get all three right, then tell me <b>"next"</b> in the chat and Idea 2 appears here.</p>
+ <div id="quiz"></div>
+ <h3 style="margin-top:24px">Your route through Chapter 8</h3>
+ <ul class="road" id="road"></ul>
+</div>
+</section>
+
+<section class="band hero" id="idea2">
+<div class="wrap">
+ <span class="chip">Chapter 8 · Idea 2 of 8 · S 6–9</span>
+ <h1>Too simple, just right, too wiggly</h1>
+ <p class="sub">Drag the slider. Lime dots are the <b>training</b> data the model sees; coral rings are <b>validation</b> data it never sees. A good model fits both.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="fig" id="fitFig"><svg id="fitSvg" role="img" aria-label="Polynomial fit to data points"></svg></div>
+   <label for="deg" class="deg"><span>Model complexity: <b id="degT">1st-order</b> polynomial</span>
+    <input type="range" id="deg" min="1" max="9" value="1"></label>
+   <div class="btns"><button class="b2" data-d="1">1st order</button><button class="b2" data-d="3">3rd order</button><button class="b2" data-d="9">9th order</button></div>
+  </div>
+  <div class="panel">
+   <div class="verdict" id="verdict">Underfitting</div>
+   <div class="meter"><div class="row"><span>Training error (MSE)</span><b id="eTr"></b></div><div class="track"><div class="fill" id="fTr" style="background:var(--lime)"></div></div></div>
+   <div class="meter"><div class="row"><span>Validation error (MSE)</span><b id="eVa"></b></div><div class="track"><div class="fill" id="fVa" style="background:var(--coral)"></div></div></div>
+   <div class="meter"><div class="row"><span>Error vs complexity</span><span style="font-size:13.5px"><b style="color:var(--lime)">—</b> train · <b style="color:var(--coral)">—</b> validation</span></div>
+    <div class="fig" id="errFig" style="min-height:170px"><svg id="errSvg" role="img" aria-label="Training and validation error against degree"></svg></div></div>
+   <div class="say" id="fitSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+ <h2>The two ways a model goes wrong</h2>
+ <div class="scroll"><table>
+  <thead><tr><th></th><th>Underfitting</th><th>Overfitting</th></tr></thead>
+  <tbody>
+   <tr><td>In one line</td><td>Too simple to catch the pattern</td><td>Memorises the training points, noise included</td></tr>
+   <tr><td>Bias / variance</td><td><b>High bias</b></td><td><b>High variance</b></td></tr>
+   <tr><td>Training error</td><td>High</td><td>Very low</td></tr>
+   <tr><td>Validation error</td><td>High (close to training)</td><td>High (far above training)</td></tr>
+   <tr><td>Cause</td><td>Too few parameters, not trained long enough</td><td>Too many parameters for the data</td></tr>
+  </tbody></table></div>
+ <div class="note"><b>Slide 7 in one sentence:</b> the 9th-order curve passes through all 10 training points (training error ≈ 0) but swings wildly between them, so it fails on new points. Low training error alone proves nothing.</div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Diagnose a model from two numbers</h2>
+ <p>Exam questions give you a training error and a validation error (or accuracies). Two subtractions tell you everything.</p>
+ <div class="cgrid">
+  <div class="inputs">
+   <label for="dTr">Training error % <input id="dTr" type="number" step="0.5" value="1"></label>
+   <label for="dVa">Validation error % <input id="dVa" type="number" step="0.5" value="12"></label>
+   <label for="dTg">Target error % <input id="dTg" type="number" step="0.5" value="2"></label>
+   <p style="font-size:14px;color:var(--muted)">Given accuracy instead? Error = 100 − accuracy.</p>
+   <div class="btns"><button class="b3" data-c="15,16">Case A</button><button class="b3" data-c="1,12">Case B</button><button class="b3" data-c="2,3">Case C</button><button class="b3" data-c="15,30">Case D</button></div>
+  </div>
+  <div id="drows"></div>
+ </div>
+
+ <h3 style="margin-top:28px">When to use what: the fix</h3>
+ <div class="when">
+  <div><b>Underfitting (high bias)</b><span>Bigger model (more layers or neurons) · train longer · less regularisation. <i>More data will not help.</i></span></div>
+  <div><b>Overfitting (high variance)</b><span>More data · data augmentation · regularisation (L2, dropout) · early stopping · smaller model.</span></div>
+  <div><b>Early stopping</b><span>Watch validation error while training; stop at the epoch where it is lowest, before it rises again.</span></div>
+ </div>
+ <div class="note"><b>Trap answers:</b> "More training data lowers the chance of overfitting" → <b>True</b>. "High bias means overfitting" → <b>False</b> (high bias = underfitting). "Training error ≈ 0 means the model is good" → <b>False</b>.</div>
+
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <p style="margin:0"><b>Target error 2%.</b> Diagnose each model, then open the answer.</p>
+  <details class="sol"><summary>Model P: train 0.5%, validation 14%</summary>Bias gap 0.5 − 2 = −1.5 (fine). Variance gap 14 − 0.5 = <b>13.5</b> (huge) → <b>overfitting</b>. Fix: more data, augmentation, dropout, early stopping.</details>
+  <details class="sol"><summary>Model Q: train 18%, validation 19%</summary>Bias gap 18 − 2 = <b>16</b> (huge). Variance gap 19 − 18 = 1 (small) → <b>underfitting</b>. Fix: bigger model, train longer.</details>
+  <details class="sol"><summary>Model R: train accuracy 97.5%, validation accuracy 96%</summary>Errors are 2.5% and 4%. Bias gap 0.5, variance gap 1.5: both small → <b>good fit</b>.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 3.</p>
+ <div id="quiz2"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea3">
+<div class="wrap">
+ <span class="chip">Chapter 8 · Idea 3 of 8 · S 10–15</span>
+ <h1>How wrong is wrong? The loss</h1>
+ <p class="sub">Slide ŷ, the probability the network gives to class 1. Watch the loss explode when it is confident <b>and wrong</b>.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="fig" id="bceFig"><svg id="bceSvg" role="img" aria-label="Binary cross-entropy loss curve"></svg></div>
+   <label for="yh" class="deg"><span>Prediction ŷ = <b id="yhT">0.10</b></span><input type="range" id="yh" min="0.01" max="0.99" step="0.01" value="0.1"></label>
+   <div class="toggle" role="group" aria-label="True label" style="background:#063a32;border-color:#2f7a6c"><button id="by1" aria-pressed="true" style="color:#fff">True y = 1</button><button id="by0" aria-pressed="false" style="color:#fff">True y = 0</button></div>
+  </div>
+  <div class="panel">
+   <div class="verdict bad" id="bceV">Confident and wrong</div>
+   <div><div style="font:800 clamp(40px,6vw,60px)/1 'Inter Tight',Inter,sans-serif" id="bceL">2.303</div><code id="bceF" style="color:#cfe3da;font:500 15px ui-monospace,Menlo,monospace"></code></div>
+   <div class="say" id="bceSay"></div>
+   <div class="scroll"><table style="color:#e9f3ee;font-size:14.5px"><thead><tr><th style="color:#fff">ŷ for the true class</th><th style="color:#fff">−ln(ŷ)</th></tr></thead>
+    <tbody><tr><td>0.9 (right, sure)</td><td>0.105</td></tr><tr><td>0.5 (coin flip)</td><td>0.693</td></tr><tr><td>0.1 (wrong, sure)</td><td>2.303</td></tr><tr><td>0.01 (very wrong)</td><td>4.605</td></tr></tbody></table></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Pick the loss in 3 seconds</h2>
+  <p>Ask one question: <b>is the network predicting a class or a number?</b></p>
+  <div class="note"><b>Why ln?</b> −ln(p) is 0 when p = 1 and shoots to ∞ as p → 0. So a confident wrong answer costs far more than an unsure one. That's exactly what we want to punish.</div>
+ </div>
+ <div class="scroll"><table>
+  <thead><tr><th>The question mentions…</th><th>Use</th><th>Formula (one sample)</th></tr></thead>
+  <tbody>
+   <tr><td>sigmoid, binary, 2 classes</td><td><b>Binary CE</b></td><td>y=1: −ln ŷ · y=0: −ln(1−ŷ)</td></tr>
+   <tr><td>softmax, multi-class</td><td><b>Cross-entropy</b></td><td>−ln(ŷ of the true class)</td></tr>
+   <tr><td>SVM, margin, labels −1/+1</td><td><b>Hinge</b></td><td>max(0, 1 − y·score)</td></tr>
+   <tr><td>regression, predict a value</td><td><b>MSE (L2)</b></td><td>mean of (y − ŷ)²</td></tr>
+   <tr><td>robust to outliers</td><td><b>MAE (L1)</b></td><td>mean of |y − ŷ|</td></tr>
+   <tr><td>mix of MSE and MAE</td><td><b>Huber</b></td><td>½e² if |e| ≤ 1, else |e| − ½</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Every loss, step by step</h2>
+ <div class="toggle" role="group" aria-label="Loss type" id="ltabs" style="flex-wrap:wrap">
+  <button data-t="bce" aria-pressed="true">Binary CE</button><button data-t="ce" aria-pressed="false">Cross-entropy</button><button data-t="hinge" aria-pressed="false">Hinge</button><button data-t="reg" aria-pressed="false">MSE · MAE · Huber</button>
+ </div>
+ <div class="cgrid">
+  <div class="inputs" id="linputs">
+   <div data-p="bce"><label for="lb1">Prediction ŷ <input id="lb1" type="number" step="0.05" min="0" max="1" value="0.2"></label><label for="lb2">True y (0 or 1) <input id="lb2" type="number" min="0" max="1" step="1" value="0"></label></div>
+   <div data-p="ce" hidden><label for="lc1">Score class 1 <input id="lc1" type="number" step="0.1" value="2"></label><label for="lc2">Score class 2 <input id="lc2" type="number" step="0.1" value="1"></label><label for="lc3">Score class 3 <input id="lc3" type="number" step="0.1" value="0.1"></label><label for="lc4">True class (1–3) <input id="lc4" type="number" min="1" max="3" step="1" value="1"></label></div>
+   <div data-p="hinge" hidden><label for="lh1">Score s <input id="lh1" type="number" step="0.1" value="0.4"></label><label for="lh2">True y (−1 or +1) <input id="lh2" type="number" min="-1" max="1" step="2" value="-1"></label></div>
+   <div data-p="reg" hidden><label for="lr1">True y <input id="lr1" type="text" value="3, 5, 2" style="width:9em"></label><label for="lr2">Predicted ŷ <input id="lr2" type="text" value="2.5, 5, 4" style="width:9em"></label>
+    <div class="btns"><button class="b3" id="rOut">Add an outlier</button><button class="b3" id="rBack">Practice numbers</button></div></div>
+  </div>
+  <div><div id="lrows"></div><div id="lbars"></div></div>
+ </div>
+
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <p style="margin:0">Do each on paper, then open it. Each one is already loaded in its calculator tab above.</p>
+  <details class="sol"><summary>a) Binary CE: y = 0, ŷ = 0.2</summary>y = 0 → −ln(1 − 0.2) = −ln(0.8) = <b>0.2231</b> (small: ŷ is close to 0, so it's right).</details>
+  <details class="sol"><summary>b) Cross-entropy: scores (2, 1, 0.1), true class 1</summary>e² = 7.3891, e¹ = 2.7183, e⁰·¹ = 1.1052, sum = 11.2125. Softmax for class 1 = 7.3891 ÷ 11.2125 = 0.6590. L = −ln(0.6590) = <b>0.4170</b>.</details>
+  <details class="sol"><summary>c) Hinge: y = −1, score = 0.4</summary>max(0, 1 − (−1)(0.4)) = max(0, 1.4) = <b>1.4</b> (score has the wrong sign → penalised).</details>
+  <details class="sol"><summary>d) y = (3, 5, 2), ŷ = (2.5, 5, 4): MSE and MAE</summary>Errors 0.5, 0, −2. MSE = (0.25 + 0 + 4) ÷ 3 = <b>1.4167</b>. MAE = (0.5 + 0 + 2) ÷ 3 = <b>0.8333</b>.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 4.</p>
+ <div id="quiz3"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea4">
+<div class="wrap">
+ <span class="chip">Chapter 8 · Idea 4 of 8 · S 16–20</span>
+ <h1>Gradient descent: roll downhill</h1>
+ <p class="sub">The curve is the loss for every value of the weight w. The ball is your current w. Each step: feel the slope, step the other way. The learning rate η is the step size.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="fig" id="gdFig"><svg id="gdSvg" role="img" aria-label="Ball rolling down a loss curve"></svg></div>
+   <label for="eta" class="deg"><span>Learning rate η = <b id="etaT">0.10</b></span><input type="range" id="eta" min="0.02" max="1.1" step="0.01" value="0.1"></label>
+   <div class="btns"><button class="b2" data-eta="0.03">Too small</button><button class="b2" data-eta="0.3">Good</button><button class="b2" data-eta="0.95">Too big</button><button class="b2" data-eta="1.05">Diverges</button></div>
+  </div>
+  <div class="panel">
+   <div class="verdict" id="gdV">Ready</div>
+   <div class="meter"><div class="row"><span>Step</span><b id="gdN">0</b></div><div class="row"><span>w</span><b id="gdW"></b></div><div class="row"><span>Slope ∂L/∂w</span><b id="gdG"></b></div><div class="row"><span>Loss L</span><b id="gdL"></b></div></div>
+   <div class="meter"><div class="row"><span>Loss after each step</span></div><div class="hist" id="gdH"></div></div>
+   <div class="say" id="gdSay"></div>
+   <div class="btns"><button class="b1" id="gdStep">Take one step</button><button class="b2" id="gdRun">Run 10 steps</button><button class="b2" id="gdReset">Start over</button></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>The one formula</h2>
+  <p style="font:700 clamp(22px,3vw,30px)/1.3 'Inter Tight',Inter,sans-serif">θ<sub>new</sub> = θ<sub>old</sub> − η · ∂L/∂θ</p>
+  <p>The gradient points <b>uphill</b> (the direction where the loss grows fastest), so we take a step the <b>other way</b>. That's the minus sign.</p>
+  <p>The step gets smaller by itself near the bottom, because the slope gets flatter there. At the minimum the slope is 0 and w stops moving.</p>
+  <div class="note"><b>Fog on a mountain:</b> you can't see the valley, only the slope under your feet. So you keep stepping downhill and checking again. Backprop (Idea 7) is just the fast way of measuring that slope for every weight.</div>
+ </div>
+ <div class="scroll"><table>
+  <thead><tr><th>η is…</th><th>What happens</th><th>On the demo</th></tr></thead>
+  <tbody>
+   <tr><td><b>Too small</b></td><td>Safe but painfully slow; may need thousands of steps</td><td>Ball creeps</td></tr>
+   <tr><td><b>Good</b></td><td>Reaches the bottom in a few steps</td><td>Ball slides in</td></tr>
+   <tr><td><b>Too big</b></td><td>Overshoots and zig-zags across the valley</td><td>Ball bounces side to side</td></tr>
+   <tr><td><b>Way too big</b></td><td>Every jump lands higher: loss grows → <b>diverges</b></td><td>Ball flies off</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Doing the steps by hand</h2>
+ <div class="toggle" role="group" aria-label="Calculation type" id="gtabs" style="flex-wrap:wrap">
+  <button data-t="iter" aria-pressed="true">Repeat steps on a formula</button><button data-t="vec" aria-pressed="false">Update many weights at once</button>
+ </div>
+ <div class="cgrid">
+  <div class="inputs">
+   <div data-g="iter"><p style="margin-top:0"><b>Loss L = (w − 3)²</b><br>Slope ∂L/∂w = 2(w − 3)</p>
+    <label for="gi1">Start w₀ <input id="gi1" type="number" step="0.5" value="0"></label>
+    <label for="gi2">Learning rate η <input id="gi2" type="number" step="0.05" value="0.1"></label>
+    <label for="gi3">Steps <input id="gi3" type="number" min="1" max="6" step="1" value="3"></label></div>
+   <div data-g="vec" hidden>
+    <label for="gv1">Old θ <input id="gv1" type="text" value="0.5, -1.2" style="width:9em"></label>
+    <label for="gv2">Gradient <input id="gv2" type="text" value="0.3, -0.8" style="width:9em"></label>
+    <label for="gv3">Learning rate η <input id="gv3" type="number" step="0.05" value="0.5"></label>
+    <div class="btns"><button class="b3" id="gvSite">Batch example numbers</button></div></div>
+  </div>
+  <div id="grows"></div>
+ </div>
+
+ <h3 style="margin-top:28px">When to use what</h3>
+ <div class="when">
+  <div><b>"Find the new weight"</b><span><code>new = old − η × gradient</code>. One line per weight; same η for all.</span></div>
+  <div><b>"Do 2 or 3 iterations"</b><span>Recompute the gradient <b>at the new w</b> every time. Never reuse the old gradient.</span></div>
+  <div><b>"What if η is too large / small?"</b><span>Large → overshoot, oscillate, diverge. Small → slow convergence.</span></div>
+  <div><b>"Gradient = 0"</b><span>You're at a minimum (or a flat spot): the weight stops changing.</span></div>
+ </div>
+ <div class="note"><b>Sign check that saves marks:</b> negative gradient → w goes <b>up</b>; positive gradient → w goes <b>down</b>. If your answer moves the wrong way, you flipped a sign.</div>
+
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <p style="margin:0"><b>L = (w − 3)², w₀ = 0, η = 0.1.</b> Do 3 steps. Then open each.</p>
+  <details class="sol"><summary>Step 1</summary>slope = 2(0 − 3) = −6 → w₁ = 0 − 0.1(−6) = <b>0.6</b></details>
+  <details class="sol"><summary>Step 2</summary>slope = 2(0.6 − 3) = −4.8 → w₂ = 0.6 + 0.48 = <b>1.08</b></details>
+  <details class="sol"><summary>Step 3</summary>slope = 2(1.08 − 3) = −3.84 → w₃ = 1.08 + 0.384 = <b>1.464</b>. Steps shrink: 0.6, 0.48, 0.384.</details>
+  <details class="sol"><summary>Bonus: same, but η = 1</summary>w₁ = 0 − 1(−6) = 6, then slope = 6 → w₂ = 0, then 6, 0… It bounces forever and never settles: η is too big.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 5.</p>
+ <div id="quiz4"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea5">
+<div class="wrap">
+ <span class="chip">Chapter 8 · Idea 5 of 8 · S 21–25, 36</span>
+ <h1>How much data per step?</h1>
+ <p class="sub">24 training samples, one epoch. Pick how many samples feed each update and press <b>Play one epoch</b>. The squares light up batch by batch; the path shows where the weights go.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="cells" id="cells"></div>
+   <div class="fig" id="bFig" style="min-height:280px"><svg id="bSvg" role="img" aria-label="Path of the weights on a loss bowl"></svg></div>
+  </div>
+  <div class="panel">
+   <div class="toggle" role="group" aria-label="Batch type" id="btabs" style="background:#063a32;border-color:#2f7a6c;flex-wrap:wrap">
+    <button data-b="24" aria-pressed="true" style="color:#fff">Full batch</button><button data-b="6" aria-pressed="false" style="color:#fff">Mini-batch (6)</button><button data-b="1" aria-pressed="false" style="color:#fff">SGD (1)</button>
+   </div>
+   <div class="meter"><div class="row"><span>Samples per update</span><b id="bB"></b></div><div class="row"><span>Updates in this epoch</span><b id="bU">0</b></div><div class="row"><span>Updates per epoch = 24 ÷ batch</span><b id="bT"></b></div></div>
+   <div class="say" id="bSay"></div>
+   <div class="btns"><button class="b1" id="bPlay">Play one epoch</button></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Three ways to feed the data</h2>
+  <p><b>Epoch</b> = the model has seen <b>every</b> training sample once. <b>Iteration</b> (update) = one weight update. Batch size decides how many iterations fit in an epoch.</p>
+  <div class="note"><b>Slide 25 note:</b> inside a batch, compute the loss and gradient for each sample, then <b>average</b> them. One averaged gradient → one update.</div>
+ </div>
+ <div class="scroll"><table>
+  <thead><tr><th></th><th>Full batch GD</th><th>Mini-batch</th><th>SGD</th></tr></thead>
+  <tbody>
+   <tr><td>Samples per update</td><td>All N</td><td>32–512 typical</td><td>1 (random)</td></tr>
+   <tr><td>Updates per epoch</td><td>1</td><td>N ÷ B</td><td>N</td></tr>
+   <tr><td>Path</td><td>Smooth</td><td>A bit noisy</td><td>Very noisy</td></tr>
+   <tr><td>Memory</td><td>Huge: fails if data doesn't fit</td><td>Small</td><td>Tiny</td></tr>
+   <tr><td>Remember</td><td>Stable but slow</td><td><b>Industry standard</b></td><td>Noise helps escape local minima</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Counting updates, and averaging gradients</h2>
+ <div class="toggle" role="group" aria-label="Calculation type" id="ctabs" style="flex-wrap:wrap">
+  <button data-t="count" aria-pressed="true">Count iterations</button><button data-t="avg" aria-pressed="false">Average, then update</button>
+ </div>
+ <div class="cgrid">
+  <div class="inputs">
+   <div data-k="count"><label for="k1">Samples N <input id="k1" type="number" step="1" value="1000"></label><label for="k2">Batch size B <input id="k2" type="number" step="1" min="1" value="50"></label><label for="k3">Epochs E <input id="k3" type="number" step="1" min="1" value="10"></label></div>
+   <div data-k="avg" hidden><label for="a1" style="display:block">Gradients, one sample per line<textarea id="a1" rows="4">-0.6, 0.1, 0.5
+-0.5, -0.4, 0.2
+-0.3, -0.3, 0.1</textarea></label><label for="a2">Old θ <input id="a2" type="text" value="-0.1, -1, 0.5" style="width:9em"></label><label for="a3">Learning rate η <input id="a3" type="number" step="0.05" value="0.1"></label></div>
+  </div>
+  <div id="krows"></div>
+ </div>
+
+ <h3 style="margin-top:28px">When to use what</h3>
+ <div class="when">
+  <div><b>"How many iterations per epoch?"</b><span><code>N ÷ B</code>, rounded <b>up</b> (the last batch can be smaller).</span></div>
+  <div><b>"Total iterations?"</b><span><code>(N ÷ B) × epochs</code>. SGD: N × E. Full batch: E.</span></div>
+  <div><b>"Full-batch update" / "average the gradients"</b><span>Add the per-sample gradients component by component, divide by how many, then <code>θ − η × average</code>.</span></div>
+  <div><b>"Which needs the most memory?"</b><span>Full batch. "Which is noisiest?" SGD. "Standard in practice?" Mini-batch.</span></div>
+ </div>
+ <div class="note"><b>Trap from slide 36:</b> after every update, redo the forward pass with the new weights. Never reuse old activations or old gradients.</div>
+
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) N = 1000, B = 50, 10 epochs. Iterations per epoch and in total?</summary>1000 ÷ 50 = <b>20</b> per epoch; 20 × 10 = <b>200</b> in total.</details>
+  <details class="sol"><summary>b) N = 1000, B = 32. Iterations per epoch?</summary>1000 ÷ 32 = 31.25 → round up to <b>32</b>. The last batch has only 1000 − 31 × 32 = 8 samples.</details>
+  <details class="sol"><summary>c) N = 500, 3 epochs. Updates with SGD? With full batch?</summary>SGD: one per sample → 500 × 3 = <b>1500</b>. Full batch: one per epoch → <b>3</b>.</details>
+  <details class="sol"><summary>d) 3 samples give gradients (−0.6, 0.1, 0.5), (−0.5, −0.4, 0.2), (−0.3, −0.3, 0.1). θ = (−0.1, −1, 0.5), η = 0.1. New θ?</summary>Sum = (−1.4, −0.6, 0.8); ÷ 3 = (−0.4667, −0.2, 0.2667). θ − 0.1 × avg = <b>(−0.0533, −0.98, 0.4733)</b>. Already loaded in the "Average, then update" tab.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 6.</p>
+ <div id="quiz5"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea6">
+<div class="wrap">
+ <span class="chip">Chapter 8 · Idea 6 of 8 · S 26–29</span>
+ <h1>The 2–2–1 XOR network, forward</h1>
+ <p class="sub">Two inputs → two sigmoid hidden neurons → one sigmoid output. Press <b>Play</b> and the numbers flow left to right. Every exam backprop question starts with exactly this.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px"><div class="fig" id="nFig" style="min-height:360px"><svg id="nSvg" role="img" aria-label="2-2-1 network with values"></svg></div></div>
+  <div class="panel">
+   <div class="wgrid">
+    <label>x₁<input id="nx1" type="number" step="1"></label><label>x₂<input id="nx2" type="number" step="1"></label><label>y<input id="ny" type="number" step="1"></label>
+    <label>w₁₁<input id="nw11" type="number" step="0.1"></label><label>w₂₁<input id="nw21" type="number" step="0.1"></label><label>b₁<input id="nb1" type="number" step="0.1"></label>
+    <label>w₁₂<input id="nw12" type="number" step="0.1"></label><label>w₂₂<input id="nw22" type="number" step="0.1"></label><label>b₂<input id="nb2" type="number" step="0.1"></label>
+    <label>v₁<input id="nv1" type="number" step="0.1"></label><label>v₂<input id="nv2" type="number" step="0.1"></label><label>bₒ<input id="nbo" type="number" step="0.1"></label>
+   </div>
+   <div class="btns"><button class="b1" id="nPlay">Play forward pass</button><button class="b2" id="nSlide">Slide 26 numbers</button><button class="b2" id="nDr">Dr's site question</button></div>
+   <div class="say" id="nSay"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Forward pass by hand: 4 lines</h2>
+ <p>Same three moves for every neuron: <b>multiply and add</b>, then <b>sigmoid</b>. Then the loss. Change the numbers above and these redo themselves.</p>
+ <div id="nrows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>Read the names</b><span><code>wᵢⱼ</code> = from input <b>i</b> to hidden <b>j</b>. So w₂₁ joins x₂ to h₁. <code>vⱼ</code> = hidden j to the output.</span></div>
+  <div><b>Shortcut</b><span>If x₁ = 0, w₁₁ and w₁₂ multiply zero: skip them. That's why slide 26 only lists w₂₁ and w₂₂.</span></div>
+  <div><b>Count the parameters</b><span>4 hidden weights + 2 hidden biases + 2 output weights + 1 output bias = <b>9</b>.</span></div>
+ </div>
+ <div class="note"><b>Heads-up:</b> the drawing on slide 26 puts the labels w₁₂ and w₂₁ on different lines than the table and the slide 29 equations do. For calculations, follow the equations (z₁ = w₁₁x₁ + w₂₁x₂ + b₁), which is what this page does. Ask the doctor if unsure.</div>
+
+ <h3 style="margin-top:24px">Your turn (Dr's site question)</h3>
+ <div class="q" style="margin-top:8px">
+  <p style="margin:0"><b>x = (0, 1), y = 1.</b> w₁₁ = 0.2, w₂₁ = 0.2, b₁ = −0.1, w₁₂ = −0.2, w₂₂ = −0.2, b₂ = 0.1, v₁ = v₂ = 0.3, b<sub>o</sub> = −0.1. Find h₁, h₂, ŷ and L.</p>
+  <details class="sol"><summary>Show answer</summary>z₁ = 0.2 − 0.1 = 0.1 → h₁ = <b>0.5250</b> · z₂ = −0.2 + 0.1 = −0.1 → h₂ = <b>0.4750</b> · z<sub>o</sub> = 0.3(0.525) + 0.3(0.475) − 0.1 = 0.2 → ŷ = <b>0.5498</b> (class 1 ✓) · L = −ln(0.5498) = <b>0.5981</b>. Press "Dr's site question" above to see it on the network.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 7.</p>
+ <div id="quiz6"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea7">
+<div class="wrap">
+ <span class="chip">Chapter 8 · Idea 7 of 8 · S 30–35</span>
+ <h1>Backprop: the error walks backward</h1>
+ <p class="sub">Same network, same numbers as Idea 6. Press <b>Play backprop</b>: the error δ starts at the output and walks back along each line, and every weight gets its gradient.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px"><div class="fig" id="bpFig" style="min-height:360px"><svg id="bpSvg" role="img" aria-label="Backpropagation on the 2-2-1 network"></svg></div></div>
+  <div class="panel">
+   <div class="cheat"><div>δ<sub>o</sub> = ŷ − y</div><div>δ<sub>j</sub> = δ<sub>o</sub> · v<sub>j</sub> · h<sub>j</sub>(1 − h<sub>j</sub>)</div><div>grad = δ(into) × value(from)</div><div>new = old − η · grad</div></div>
+   <label for="bpEta" class="deg" style="display:flex;justify-content:space-between;align-items:center;margin:0"><span style="margin:0">Learning rate η</span><input id="bpEta" type="number" step="0.05" value="0.1" style="width:6em;font:16px Inter;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#063a32;color:#fff"></label>
+   <div class="btns"><button class="b1" id="bpPlay">Play backprop</button><button class="b2" id="bpSlide">Slide 26 numbers</button><button class="b2" id="bpDr">Dr's site question</button></div>
+   <div class="say" id="bpSay">Write the 4 lines at the top in the corner of your exam paper. Every backprop question is just filling them in.</div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Backprop by hand: 5 steps</h2>
+ <p>Uses the forward-pass values from Idea 6 (h₁, h₂, ŷ). Compute <b>all</b> gradients with the old weights first, then update.</p>
+ <div id="bprows" style="margin-top:14px"></div>
+ <h3 style="margin-top:18px">Step 5 · Update all 9 parameters</h3>
+ <div class="scroll"><table id="bpTable"></table></div>
+ <div class="note"><b>Where marks are lost:</b> y − ŷ instead of ŷ − y (all signs flip) · forgetting h(1 − h) · using the <b>new</b> v to compute δ<sub>j</sub> · updating w₁₁ or w₁₂ when x₁ = 0 (gradient is 0, so they stay the same). A last-digit difference (−0.2363 vs −0.2364) only comes from rounding δ<sub>o</sub> early, and is fine.</div>
+
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <p style="margin:0">After a forward pass: <b>h₁ = 0.8, h₂ = 0.7, ŷ = 0.8, y = 1, x = (1, 0)</b>. Weights v₁ = 0, v₂ = −1, b<sub>o</sub> = −0.7, w₁₂ = −0.4, b₂ = 0.4. η = 0.1.</p>
+  <details class="sol"><summary>δ<sub>o</sub>, δ₁, δ₂</summary>δ<sub>o</sub> = 0.8 − 1 = <b>−0.2</b> · δ₁ = −0.2 × 0 × 0.8(0.2) = <b>0</b> (v₁ = 0 blocks the signal) · δ₂ = −0.2 × (−1) × 0.7(0.3) = <b>0.042</b></details>
+  <details class="sol"><summary>New v₁, v₂, b<sub>o</sub></summary>v₁ = 0 − 0.1(−0.2 × 0.8) = <b>0.016</b> · v₂ = −1 − 0.1(−0.2 × 0.7) = <b>−0.986</b> · b<sub>o</sub> = −0.7 − 0.1(−0.2) = <b>−0.68</b></details>
+  <details class="sol"><summary>New w₁₂, b₂</summary>w₁₂ goes from x₁ (= 1) into h₂: grad = 0.042 × 1 → w₁₂ = −0.4 − 0.0042 = <b>−0.4042</b> · b₂ = 0.4 − 0.0042 = <b>0.3958</b></details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 8.</p>
+ <div id="quiz7"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea8">
+<div class="wrap">
+ <span class="chip">Chapter 8 · Idea 8 of 8 · the full exam question</span>
+ <h1>One full question, start to finish</h1>
+ <p class="sub">New numbers, and this time x₁ ≠ 0, so every weight moves. Do each step on paper, then press <b>Check</b>. Aim for about 10 minutes.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel">
+   <div class="cheat" style="font-size:17px;line-height:1.6">x = (1, 1), y = 0, η = 0.5<br>w₁₁ = 0.5, w₂₁ = −0.5, b₁ = 0.2<br>w₁₂ = 0.3, w₂₂ = 0.2, b₂ = −0.1<br>v₁ = 0.6, v₂ = −0.4, bₒ = 0.1</div>
+   <div class="meter"><div class="row"><span>Progress</span><b id="exN">0 / 10</b></div><div class="track"><div class="fill" id="exBar" style="background:var(--lime);width:0"></div></div></div>
+   <div class="say">Sigmoid + BCE, 4 decimals. Write the 4 cheat-sheet lines first. Use the equations z₁ = w₁₁x₁ + w₂₁x₂ + b₁, z₂ = w₁₂x₁ + w₂₂x₂ + b₂.</div>
+   <div class="btns"><button class="b2" id="exAll">Show all answers</button><button class="b2" id="exHide">Hide all</button></div>
+  </div>
+  <ol class="exsteps" id="exSteps"></ol>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+ <h2>Chapter 8 on one screen</h2>
+ <div class="scroll"><table>
+  <thead><tr><th>Idea</th><th>If the question says…</th><th>You do…</th></tr></thead>
+  <tbody>
+   <tr><td>1 · Training loop</td><td>"small dataset", "pre-trained"</td><td>Fine-tuning. Loop = forward → loss → backprop → update.</td></tr>
+   <tr><td>2 · Fitting</td><td>train error vs validation error</td><td>Train high = underfit (high bias). Big gap = overfit (high variance).</td></tr>
+   <tr><td>3 · Loss</td><td>sigmoid / softmax / SVM / regression</td><td>BCE / cross-entropy / hinge / MSE (MAE if outliers).</td></tr>
+   <tr><td>4 · Gradient descent</td><td>"new weight", "η too big"</td><td>old − η·grad. Too big → oscillate or diverge.</td></tr>
+   <tr><td>5 · Batches</td><td>N, batch size, epochs</td><td>⌈N ÷ B⌉ per epoch × epochs. Full batch: average the gradients first.</td></tr>
+   <tr><td>6 · Forward pass</td><td>"compute ŷ"</td><td>z = Σ w·x + b, then σ(z), neuron by neuron.</td></tr>
+   <tr><td>7 · Backprop</td><td>"compute the gradients"</td><td>δₒ = ŷ − y, δⱼ = δₒvⱼhⱼ(1−hⱼ), grad = δ × input.</td></tr>
+   <tr><td>8 · Full question</td><td>"one training step"</td><td>Forward → loss → all gradients (old weights) → update all → check the loss dropped.</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap"><a href="index.html">← Exam questions solved</a> · Made for my own revision of CSBP441 Chapter 8 (LN_08). Slide numbers follow the lecture file. Trust the slides and the doctor if anything differs.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const sig=z=>1/(1+Math.exp(-z));
+const X=1,Y=1,ETA=1,W0=-3;
+let w=W0,losses=[],busy=false;
+
+/* ring arrows, drawn between the four station cards */
+const ring=$('ring'),rs=$('ringSvg');
+const drawRing=()=>{
+ if(getComputedStyle(rs).display==='none')return;
+ const R=ring.getBoundingClientRect();
+ const c=[1,2,3,4].map(i=>{const b=$('st'+i).getBoundingClientRect();return[b.left-R.left+b.width/2,b.top-R.top+b.height/2]});
+ const cx=(c[1][0]+c[3][0])/2,cy=(c[0][1]+c[2][1])/2,rx=(c[1][0]-c[3][0])/2,ry=(c[2][1]-c[0][1])/2;
+ const pt=a=>[cx+rx*Math.cos(a),cy+ry*Math.sin(a)];
+ let d='';
+ for(let k=0;k<4;k++){const a=-Math.PI/2+k*Math.PI/2,m=pt(a+Math.PI/4),s=pt(a);d+=`<path d="M${s} A${rx} ${ry} 0 0 1 ${m}" marker-end="url(#ah)"/>`}
+ rs.innerHTML=`<defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e6f5c8"/></marker></defs><g fill="none" stroke="#e6f5c8" stroke-width="2.5" stroke-dasharray="2 7" stroke-linecap="round" opacity=".8">${d}</g>`;
+};
+const roRing=new ResizeObserver(drawRing);roRing.observe(ring);
+
+const f=(n,d=3)=>(n<0?'−':'')+Math.abs(n).toFixed(d);
+const show=()=>{
+ const y=sig(w*X);
+ $('wBig').textContent='w = '+f(w);
+ $('needle').style.transform=`rotate(${Math.max(-4,Math.min(4,w))/4*80}deg)`;
+ $('mY').textContent=y.toFixed(3);$('fY').style.width=(y*100)+'%';
+ $('mL').textContent=(-Math.log(y)).toFixed(3);
+ const mx=-Math.log(sig(W0));
+ $('hist').innerHTML=losses.map(l=>`<i style="height:${Math.max(2,l/mx*100)}%" title="${l.toFixed(3)}"></i>`).join('')||'<span style="color:#cfe3da;font-size:14px;align-self:center">bars appear as you train</span>';
+};
+const light=i=>[1,2,3,4].forEach(k=>$('st'+k).classList.toggle('on',k===i));
+const wait=ms=>new Promise(r=>setTimeout(r,matchMedia('(prefers-reduced-motion: reduce)').matches?0:ms));
+
+async function loop(ms){
+ const y=sig(w*X),L=-Math.log(y),g=(y-Y)*X,wn=w-ETA*g;
+ light(1);$('v1').textContent='ŷ = '+y.toFixed(3);
+ $('say').innerHTML=`<b>Forward:</b> w·x = ${f(w)}, squash with sigmoid → ŷ = ${y.toFixed(3)}.`;await wait(ms);
+ light(2);$('v2').textContent='L = '+L.toFixed(3);
+ $('say').innerHTML=`<b>Loss:</b> −ln(${y.toFixed(3)}) = ${L.toFixed(3)}. ${L>1?'Big, the guess is far from 1.':'Getting small.'}`;await wait(ms);
+ light(3);$('v3').textContent='grad = '+f(g);
+ $('say').innerHTML=`<b>Backprop:</b> (${y.toFixed(3)} − 1)·1 = ${f(g)}. Negative means "raising w lowers the loss".`;await wait(ms);
+ light(4);$('v4').textContent='w = '+f(wn);
+ $('say').innerHTML=`<b>Update:</b> ${f(w)} − 1·(${f(g)}) = ${f(wn)}. Minus a negative = the knob turns up.`;
+ w=wn;losses.push(-Math.log(sig(w*X)));show();await wait(ms);
+}
+async function run(n,ms){
+ if(busy)return;busy=true;['go','go5','reset'].forEach(i=>$(i).disabled=true);
+ for(let i=0;i<n;i++)await loop(ms);
+ light(0);busy=false;['go','go5','reset'].forEach(i=>$(i).disabled=false);
+ if(sig(w)>0.95)$('say').innerHTML+=` <b>ŷ is now ${sig(w).toFixed(3)}: trained.</b>`;
+}
+$('go').onclick=()=>run(1,900);
+$('go5').onclick=()=>run(5,220);
+$('reset').onclick=()=>{w=W0;losses=[];light(0);['v1','v2','v3','v4'].forEach((id,i)=>$(id).textContent=['ŷ','L','grad','w'][i]+' = ?');$('say').innerHTML='Back to w = −3. Predicts <b>0.047</b>, answer is <b>1</b>.';show()};
+show();
+
+/* scratch vs fine-tune */
+const layers=[['Layer 1','edges',4],['Layer 2','corners, textures',5],['Layer 3','parts (eyes, wheels)',5],['Layer 4','objects',4],['Last layer','your classes',3]];
+const mode=m=>{
+ const fine=m==='fine';
+ $('mFine').setAttribute('aria-pressed',fine);$('mScratch').setAttribute('aria-pressed',!fine);
+ $('net').innerHTML=layers.map((l,i)=>{const tr=!fine||i===4;return`<div class="layer ${tr?'train':'frozen'}"><div class="dots">${'<i></i>'.repeat(l[2])}</div><em>${tr?'trains':'frozen'}</em><span><b>${l[0]}</b><br>${l[1]}</span></div>`}).join('');
+ $('modeText').innerHTML=fine?'<b>Fine-tuning:</b> layers 1–4 keep the weights learned on ImageNet (frozen). Only the last layer learns your classes, so a few hundred images can be enough.':'<b>From scratch:</b> every layer starts random and must learn edges, textures and everything else from your data alone.';
+ const v=fine?[[ 'Images needed',10,'hundreds'],['Training time',12,'short']]:[['Images needed',100,'millions'],['Training time',100,'days']];
+ $('bars').innerHTML=v.map(r=>`<div class="row"><span>${r[0]}</span><div class="t"><i style="width:${r[1]}%"></i></div><b>${r[2]}</b></div>`).join('');
+};
+$('mFine').onclick=()=>mode('fine');$('mScratch').onclick=()=>mode('scratch');mode('fine');
+
+/* quick check */
+const Q=[
+ ['What is the right order of one training loop?',['Loss → forward pass → update → backprop','Forward pass → loss → backprop → update','Backprop → forward pass → loss → update'],1,'You need a prediction before you can measure the error, and the error before you know which way to turn each knob. Only then do you update.'],
+ ['A friend has 300 labelled photos of 3 kinds of leaves. What should they do?',['Train a CNN from scratch','Fine-tune a network pre-trained on ImageNet'],1,'300 images is far too few to learn edges and textures from zero. A pre-trained network already knows those, so only the last layer has to learn the 3 leaf classes.'],
+ ['In the demo, the gradient was negative. What did the update do to w?',['Made w smaller','Left w the same','Made w bigger'],2,'w ← w − η·(negative) = w + something. A negative gradient means "increasing w lowers the loss", so the knob turns up.']
+];
+const mkQuiz=(id,Q)=>{
+ $(id).innerHTML=Q.map((q,i)=>`<div class="q" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button data-j="${j}">${String.fromCharCode(65+j)}. ${o}</button>`).join('')}</div><div class="fb" aria-live="polite"></div></div>`).join('');
+ $(id).addEventListener('click',e=>{
+  const b=e.target.closest('.opts button');if(!b)return;
+  const box=b.closest('.q'),q=Q[box.dataset.i],j=+b.dataset.j;
+  box.querySelectorAll('.opts button').forEach(x=>{x.disabled=true;if(+x.dataset.j===q[2])x.classList.add('ok')});
+  if(j!==q[2])b.classList.add('bad');
+  box.querySelector('.fb').innerHTML=(j===q[2]?'<b style="color:#2e8b47">✓ Correct.</b> ':'<b style="color:var(--coral)">✗ Not quite.</b> ')+q[3];
+ });
+};
+mkQuiz('quiz',Q);
+
+/* hand calculation walkthrough */
+let cy=1;
+const n4=v=>(v<0?'−':'')+Math.abs(v).toFixed(4);
+const p=v=>v<0?'('+n4(v)+')':n4(v);
+const M=s=>`<mark>${s}</mark>`;
+const calc=()=>{
+ const w=+$('cw').value||0,x=+$('cx').value||0,eta=+$('ceta').value||0;
+ const z=w*x,yh=sig(z),L=cy?-Math.log(yh):-Math.log(1-yh),g=(yh-cy)*x,wn=w-eta*g,yh2=sig(wn*x),L2=cy?-Math.log(yh2):-Math.log(1-yh2);
+ const rows=[
+  ['Weighted sum','z = w · x',`z = ${M(p(w))} × ${M(p(x))}`,'z = '+n4(z),'Multiply each input by its weight and add (plus a bias if the network has one).'],
+  ['Squash with sigmoid','ŷ = 1 ÷ (1 + e<sup>−z</sup>)',`ŷ = 1 ÷ (1 + e<sup>${z>=0?'−':''}${M(n4(Math.abs(z)))}</sup>)`,'ŷ = '+n4(yh),`Calculator: 1 ÷ (1 + e^(−z)). ŷ ${yh>0.5?'&gt; 0.5 → predicts class 1':'&lt; 0.5 → predicts class 0'}; the true answer is ${cy}.`],
+  ['Loss (BCE)',cy?'y = 1 → L = −ln(ŷ)':'y = 0 → L = −ln(1 − ŷ)',cy?`L = −ln(${M(n4(yh))})`:`L = −ln(1 − ${M(n4(yh))}) = −ln(${n4(1-yh)})`,'L = '+n4(L),'Pick the formula by looking at y first. The further ŷ is from y, the bigger L.'],
+  ['Gradient','∂L/∂w = (ŷ − y) · x',`= (${M(n4(yh))} − ${M(cy)}) × ${M(p(x))}`,'grad = '+n4(g),g<0?'Negative → raising w lowers the loss, so w will go up.':g>0?'Positive → raising w raises the loss, so w will go down.':'Zero → w does not change (e.g. x = 0).'],
+  ['Update','w<sub>new</sub> = w − η · grad',`= ${M(p(w))} − ${M(n4(eta))} × ${M(p(g))}`,'w = '+n4(wn),'Minus times minus is plus: careful with signs here.']
+ ];
+ $('crows').innerHTML=rows.map((r,i)=>`<div class="crow"><span class="n">${i+1}</span><span class="fm">${r[0]}<br><code>${r[1]}</code></span><code>${r[2]}</code><span class="res">${r[3]}</span><span class="why">${r[4]}</span></div>`).join('')+
+  `<div class="crow end"><span class="n">✓</span><span class="fm">Check</span><span>New ŷ = ${n4(yh2)}, new loss = ${n4(L2)}</span><span class="res">${L2<L?'loss went down':'loss went up: η too big?'}</span></div>`;
+};
+['cw','cx','ceta'].forEach(i=>$(i).addEventListener('input',calc));
+const setY=v=>{cy=v;$('cy1').setAttribute('aria-pressed',v===1);$('cy0').setAttribute('aria-pressed',v===0);calc()};
+$('cy1').onclick=()=>setY(1);$('cy0').onclick=()=>setY(0);
+const preset=(w,x,eta,y)=>{$('cw').value=w;$('cx').value=x;$('ceta').value=eta;setY(y)};
+$('pDemo').onclick=()=>preset(-3,1,1,1);$('pPrac').onclick=()=>preset(0.5,2,0.5,0);
+calc();
+
+/* idea 2: fitting */
+const XT=[...Array(10)].map((_,i)=>0.02+i*0.96/9),XV=[...Array(10)].map((_,i)=>0.07+i*0.86/9);
+const YT=[-0.05,0.79,0.52,0.97,0.04,-0.25,-0.54,-1.14,-0.95,0.01],YV=[0.64,0.97,0.96,0.76,0.38,-0.22,-1.23,-0.95,-0.54,-0.63];
+function fit(xs,ys,d){const n=xs.length,m=d+1;const Qm=xs.map(x=>{const r=[];for(let k=0;k<m;k++)r.push((2*x-1)**k);return r});
+ const R=Array.from({length:m},()=>Array(m).fill(0));
+ for(let j=0;j<m;j++){for(let i=0;i<j;i++){let t=0;for(let r=0;r<n;r++)t+=Qm[r][i]*Qm[r][j];R[i][j]=t;for(let r=0;r<n;r++)Qm[r][j]-=t*Qm[r][i]}
+  let nr=0;for(let r=0;r<n;r++)nr+=Qm[r][j]**2;nr=Math.sqrt(nr);R[j][j]=nr;for(let r=0;r<n;r++)Qm[r][j]/=nr}
+ const qy=[];for(let j=0;j<m;j++){let t=0;for(let r=0;r<n;r++)t+=Qm[r][j]*ys[r];qy.push(t)}
+ const c=Array(m).fill(0);for(let j=m-1;j>=0;j--){let t=qy[j];for(let k=j+1;k<m;k++)t-=R[j][k]*c[k];c[j]=t/R[j][j]}
+ return x=>c.reduce((a,ck,k)=>a+ck*(2*x-1)**k,0)}
+const mse=(f,X,Y)=>X.reduce((a,x,i)=>a+(f(x)-Y[i])**2,0)/X.length;
+const FITS=[...Array(10)].map((_,d)=>fit(XT,YT,d));
+const ERR=FITS.map(f=>[mse(f,XT,YT),mse(f,XV,YV)]);
+let deg=1;
+const ord=d=>d+(d===1?'st':d===2?'nd':d===3?'rd':'th');
+const drawFit=()=>{const s=$('fitSvg'),W=s.clientWidth,H=s.clientHeight,m=14;
+ const sx=x=>m+x*(W-2*m),sy=y=>H/2-y*(H/2-m)/1.6,f=FITS[deg];
+ let d='',t='';for(let i=0;i<=240;i++){const x=i/240;d+=(i?'L':'M')+sx(x).toFixed(1)+' '+sy(Math.max(-2.5,Math.min(2.5,f(x)))).toFixed(1);t+=(i?'L':'M')+sx(x).toFixed(1)+' '+sy(Math.sin(2*Math.PI*x)).toFixed(1)}
+ s.innerHTML=`<defs><clipPath id="cp"><rect x="0" y="0" width="${W}" height="${H}"/></clipPath></defs>
+ <line x1="${m}" x2="${W-m}" y1="${sy(0)}" y2="${sy(0)}" stroke="#2f7a6c"/>
+ <path d="${t}" fill="none" stroke="#cfe3da" stroke-width="1.5" stroke-dasharray="4 6" opacity=".5"/>
+ <path d="${d}" fill="none" stroke="#e6f5c8" stroke-width="3.5" clip-path="url(#cp)"/>
+ ${XV.map((x,i)=>`<circle cx="${sx(x)}" cy="${sy(YV[i])}" r="6" fill="none" stroke="#ff6f59" stroke-width="2.5"/>`).join('')}
+ ${XT.map((x,i)=>`<circle cx="${sx(x)}" cy="${sy(YT[i])}" r="6" fill="#e6f5c8" stroke="#00463c" stroke-width="1.5"/>`).join('')}
+ <text x="${W-m}" y="${H-m}" text-anchor="end">dashed = the real pattern</text>`};
+const drawErr=()=>{const s=$('errSvg'),W=s.clientWidth,H=s.clientHeight,l=8,r=8,tp=10,b=22,mx=0.7;
+ const sx=d=>l+(d-1)/8*(W-l-r),sy=e=>tp+(1-Math.min(e,mx)/mx)*(H-tp-b);
+ const line=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="3" points="${[1,2,3,4,5,6,7,8,9].map(d=>sx(d)+','+sy(ERR[d][k])).join(' ')}"/>`;
+ s.innerHTML=`<rect x="${sx(deg)-12}" y="${tp-6}" width="24" height="${H-tp-b+6}" rx="6" fill="#e6f5c8" opacity=".14"/>
+ ${line(0,'#e6f5c8')}${line(1,'#ff6f59')}
+ <circle cx="${sx(deg)}" cy="${sy(ERR[deg][0])}" r="6" fill="#e6f5c8"/><circle cx="${sx(deg)}" cy="${sy(ERR[deg][1])}" r="6" fill="#ff6f59"/>
+ ${[1,3,5,7,9].map(d=>`<text x="${sx(d)}" y="${H-4}" text-anchor="middle">${d}</text>`).join('')}`};
+const roFit=new ResizeObserver(drawFit);roFit.observe($('fitFig'));
+const roErr=new ResizeObserver(drawErr);roErr.observe($('errFig'));
+const setDeg=d=>{deg=d;$('deg').value=d;$('degT').textContent=ord(d)+'-order';
+ const[tr,va]=ERR[d];$('eTr').textContent=tr.toFixed(3);$('eVa').textContent=va.toFixed(3);
+ $('fTr').style.width=Math.min(100,tr/0.7*100)+'%';$('fVa').style.width=Math.min(100,va/0.7*100)+'%';
+ const v=d<=2?['Underfitting','bad','A straight-ish curve can\'t follow the wave. <b>Both</b> errors are high and close together: high bias.']:d<=5?['Good fit','','Follows the real pattern. Validation error is at its <b>lowest</b>, only a little above training error.']:d<=7?['Starting to overfit','bad','Training error keeps falling, validation error stops improving. The gap is opening.']:['Overfitting','bad','Hits the training dots almost exactly (training error ≈ 0) but swings wildly between them, so validation error <b>shoots up</b>: high variance.'];
+ $('verdict').textContent=v[0];$('verdict').className='verdict '+v[1];$('fitSay').innerHTML=v[2];drawFit();drawErr()};
+$('deg').addEventListener('input',e=>setDeg(+e.target.value));
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>setDeg(+b.dataset.d));
+setDeg(1);
+
+/* idea 2: diagnosis */
+const diag=()=>{const tr=+$('dTr').value||0,va=+$('dVa').value||0,tg=+$('dTg').value||0,bg=tr-tg,vg=va-tr,BIG=2;
+ const hiB=bg>BIG,hiV=vg>BIG;
+ const verdict=hiB&&hiV?'Both: underfitting AND overfitting':hiB?'Underfitting (high bias)':hiV?'Overfitting (high variance)':'Good fit';
+ const fix=hiB&&hiV?'Fix bias first (bigger model), then variance (more data, regularisation).':hiB?'Bigger model, train longer.':hiV?'More data, augmentation, dropout / L2, early stopping.':'Nothing to fix.';
+ const rows=[
+  ['Bias gap','training − target',`= ${M(tr)} − ${M(tg)}`,`${bg.toFixed(1)} points`,hiB?'Big → the model can\'t even fit the data it trains on: <b>high bias</b>.':'Small → the model fits its training data well.'],
+  ['Variance gap','validation − training',`= ${M(va)} − ${M(tr)}`,`${vg.toFixed(1)} points`,hiV?'Big → it does much worse on unseen data: <b>high variance</b>.':'Small → it generalises to new data.'],
+  ['Verdict','bigger gap wins','',verdict,fix]];
+ $('drows').innerHTML=rows.map((r,i)=>`<div class="crow${i===2?' end':''}"><span class="n">${i+1}</span><span class="fm">${r[0]}<br><code>${r[1]}</code></span><code>${r[2]}</code><span class="res">${r[3]}</span><span class="why">${r[4]}</span></div>`).join('');};
+['dTr','dVa','dTg'].forEach(i=>$(i).addEventListener('input',diag));
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const[a,c]=b.dataset.c.split(',');$('dTr').value=a;$('dVa').value=c;$('dTg').value=2;diag()});
+diag();
+
+mkQuiz('quiz2',[
+ ['Training error 0.5%, validation error 20%. What is happening?',['Underfitting','Overfitting','Good fit'],1,'Tiny training error, huge gap to validation → the model memorised the training set: high variance.'],
+ ['Which one does NOT help an overfitting model?',['Collecting more training data','Data augmentation','Making the network bigger','Early stopping'],2,'A bigger network has even more parameters to memorise with. That is the fix for underfitting.'],
+ ['High bias corresponds to…',['Overfitting','Underfitting'],1,'Bias = the model\'s built-in wrong assumption (e.g. "it\'s a straight line"). Too simple → underfitting.'],
+ ['True or False: more training data reduces the chance of overfitting.',['True','False'],0,'With more points, a wiggly curve can no longer pass through all of them, so it is forced toward the real pattern.']
+]);
+
+/* idea 3: BCE curve */
+let by=1;
+const drawBce=()=>{const s=$('bceSvg'),W=s.clientWidth,H=s.clientHeight,l=40,r=12,t=12,b=34,LM=5,yh=+$('yh').value;
+ const sx=x=>l+x*(W-l-r),sy=L=>t+(1-Math.min(L,LM)/LM)*(H-t-b);
+ const curve=f=>{let d='';for(let i=1;i<=199;i++){const x=i/200;d+=(i>1?'L':'M')+sx(x).toFixed(1)+' '+sy(f(x)).toFixed(1)}return d};
+ const L=by?-Math.log(yh):-Math.log(1-yh);
+ s.innerHTML=`${[0,1,2,3,4,5].map(v=>`<line x1="${l}" x2="${W-r}" y1="${sy(v)}" y2="${sy(v)}" stroke="#2f7a6c" stroke-width="1"/><text x="${l-8}" y="${sy(v)+4}" text-anchor="end">${v}</text>`).join('')}
+ ${[0,0.25,0.5,0.75,1].map(v=>`<text x="${sx(v)}" y="${H-12}" text-anchor="middle">${v}</text>`).join('')}
+ <text x="${W-r}" y="${H-12}" text-anchor="end" dy="0">ŷ →</text>
+ <path d="${curve(x=>-Math.log(x))}" fill="none" stroke="#e6f5c8" stroke-width="${by?4:2}" opacity="${by?1:.3}"/>
+ <path d="${curve(x=>-Math.log(1-x))}" fill="none" stroke="#ff6f59" stroke-width="${by?2:4}" opacity="${by?.3:1}"/>
+ <line x1="${sx(yh)}" x2="${sx(yh)}" y1="${sy(0)}" y2="${sy(L)}" stroke="#fff" stroke-dasharray="3 4"/>
+ <circle cx="${sx(yh)}" cy="${sy(L)}" r="9" fill="${by?'#e6f5c8':'#ff6f59'}" stroke="#00463c" stroke-width="2"/>
+ <text x="${by?sx(0.06):sx(0.94)}" y="${t+14}" text-anchor="${by?'start':'end'}" style="fill:${by?'#e6f5c8':'#ff6f59'};font-weight:600">${by?'y = 1: −ln(ŷ)':'y = 0: −ln(1 − ŷ)'}</text>`;
+ $('yhT').textContent=yh.toFixed(2);$('bceL').textContent='L = '+L.toFixed(3);
+ $('bceF').textContent=by?`−ln(${yh.toFixed(2)})`:`−ln(1 − ${yh.toFixed(2)}) = −ln(${(1-yh).toFixed(2)})`;
+ const pt=by?yh:1-yh;
+ const v=pt>=0.8?['Confident and right','','Tiny loss: almost nothing to fix.']:pt>=0.4?['Unsure','','Medium loss: the network is not committed either way.']:['Confident and wrong','bad','Huge loss: this example will push the weights hard.'];
+ $('bceV').textContent=v[0];$('bceV').className='verdict '+v[1];
+ $('bceSay').innerHTML=`Probability given to the <b>true</b> class = ${pt.toFixed(2)}. ${v[2]}`;};
+const roBce=new ResizeObserver(drawBce);roBce.observe($('bceFig'));
+$('yh').addEventListener('input',drawBce);
+const setBy=v=>{by=v;$('by1').setAttribute('aria-pressed',v===1);$('by0').setAttribute('aria-pressed',v===0);drawBce()};
+$('by1').onclick=()=>setBy(1);$('by0').onclick=()=>setBy(0);
+
+/* idea 3: calculators */
+let lt='bce';
+const row=(r,i,last)=>`<div class="crow${last?' end':''}"><span class="n">${i+1}</span><span class="fm">${r[0]}<br><code>${r[1]}</code></span><code>${r[2]}</code><span class="res">${r[3]}</span><span class="why">${r[4]}</span></div>`;
+const nums=id=>$(id).value.split(/[,\s]+/).filter(Boolean).map(Number).filter(v=>!isNaN(v));
+const lcalc=()=>{let R=[],bars='';
+ if(lt==='bce'){const yh=Math.min(0.9999,Math.max(0.0001,+$('lb1').value||0)),y=+$('lb2').value===1?1:0,L=y?-Math.log(yh):-Math.log(1-yh);
+  R=[['Look at y',`y = ${y}`,y?'use −ln(ŷ)':'use −ln(1 − ŷ)',y?'−ln(ŷ)':'−ln(1−ŷ)','The label decides the formula, nothing else.'],
+     ['Plug in',y?'L = −ln(ŷ)':'L = −ln(1 − ŷ)',y?`−ln(${M(n4(yh))})`:`−ln(1 − ${M(n4(yh))}) = −ln(${n4(1-yh)})`,'L = '+n4(L),'Calculator: ln key, then change the sign.']];}
+ if(lt==='ce'){const sc=['lc1','lc2','lc3'].map(i=>+$(i).value||0),k=Math.min(3,Math.max(1,Math.round(+$('lc4').value||1)))-1,e=sc.map(Math.exp),S=e.reduce((a,b)=>a+b,0),pk=e[k]/S;
+  R=[['Exponentiate each score','eˢ',sc.map(v=>`e<sup>${M(v)}</sup>`).join(', '),e.map(v=>v.toFixed(4)).join(', '),'Makes every score positive; bigger score → much bigger number.'],
+     ['Add them up','Σ eˢ',e.map(v=>v.toFixed(4)).join(' + '),'Σ = '+n4(S),'This is the softmax denominator.'],
+     ['Softmax of the true class',`p = e^(s${k+1}) ÷ Σ`,`${M(e[k].toFixed(4))} ÷ ${M(n4(S))}`,'p = '+n4(pk),'All softmax outputs add up to 1. Only the true class matters for the loss.'],
+     ['Loss','L = −ln(p true)',`−ln(${M(n4(pk))})`,'L = '+n4(-Math.log(pk)),'Same as binary CE: probability of the right answer, −ln.']];}
+ if(lt==='hinge'){const sc=+$('lh1').value||0,y=+$('lh2').value<0?-1:1,m=y*sc,L=Math.max(0,1-m);
+  R=[['Margin','y · s',`${M(y)} × ${M(p(sc))}`,'y·s = '+n4(m),m>=1?'≥ 1: right side, with room to spare.':m>0?'Between 0 and 1: right side but too close to the border.':'≤ 0: wrong side of the border.'],
+     ['Hinge','max(0, 1 − y·s)',`max(0, 1 − ${M(p(m))})`,'L = '+n4(L),L===0?'Zero loss: correct and confident enough.':'Positive: the SVM is penalised.']];}
+ if(lt==='reg'){const y=nums('lr1'),yh=nums('lr2'),n=Math.min(y.length,yh.length);
+  if(!n){$('lrows').innerHTML='<p>Type numbers separated by commas.</p>';$('lbars').innerHTML='';return}
+  const e=[...Array(n)].map((_,i)=>y[i]-yh[i]),mse=e.reduce((a,v)=>a+v*v,0)/n,mae=e.reduce((a,v)=>a+Math.abs(v),0)/n,hub=e.reduce((a,v)=>a+(Math.abs(v)<=1?0.5*v*v:Math.abs(v)-0.5),0)/n;
+  R=[['Errors','e = y − ŷ',e.map((v,i)=>`${y[i]} − ${yh[i]}`).join(', '),e.map(v=>+v.toFixed(4)).join(', '),'Do this first for every sample.'],
+     ['MSE','mean of e²',`(${e.map(v=>M(+(v*v).toFixed(4))).join(' + ')}) ÷ ${n}`,'MSE = '+n4(mse),'Squaring makes big errors count much more.'],
+     ['MAE','mean of |e|',`(${e.map(v=>M(+Math.abs(v).toFixed(4))).join(' + ')}) ÷ ${n}`,'MAE = '+n4(mae),'Every unit of error counts the same, so outliers matter less.'],
+     ['Huber (δ = 1)','½e² if |e| ≤ 1, else |e| − ½',`(${e.map(v=>M(+(Math.abs(v)<=1?0.5*v*v:Math.abs(v)-0.5).toFixed(4))).join(' + ')}) ÷ ${n}`,'Huber = '+n4(hub),'Squares small errors, goes linear for big ones.']];
+  const mx=Math.max(...e.map(v=>v*v),1e-9);
+  bars=`<h3 style="margin-top:14px">What each sample adds</h3><div class="bars2">${e.map((v,i)=>`<div class="row"><span>#${i+1} e²</span><div class="t"><i style="width:${v*v/mx*100}%;background:var(--coral)"></i></div><b>${+(v*v).toFixed(2)}</b></div><div class="row"><span>#${i+1} |e|</span><div class="t"><i style="width:${Math.abs(v)/mx*100}%;background:var(--teal)"></i></div><b>${+Math.abs(v).toFixed(2)}</b></div>`).join('')}</div><p style="font-size:14px;color:var(--muted)">Press "Add an outlier": one bad sample takes over the MSE (coral) but barely moves the MAE (teal).</p>`;}
+ $('lrows').innerHTML=R.map((r,i)=>row(r,i,i===R.length-1)).join('');$('lbars').innerHTML=bars;};
+document.querySelectorAll('#ltabs button').forEach(b=>b.onclick=()=>{lt=b.dataset.t;document.querySelectorAll('#ltabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelectorAll('#linputs [data-p]').forEach(d=>d.hidden=d.dataset.p!==lt);lcalc()});
+document.querySelectorAll('#linputs input').forEach(i=>i.addEventListener('input',lcalc));
+$('rOut').onclick=()=>{$('lr1').value='3, 5, 2, 4';$('lr2').value='2.5, 5, 4, 14';lcalc()};
+$('rBack').onclick=()=>{$('lr1').value='3, 5, 2';$('lr2').value='2.5, 5, 4';lcalc()};
+lcalc();
+
+mkQuiz('quiz3',[
+ ['A network classifies images into 10 classes with a softmax output. Which loss?',['MSE','Binary cross-entropy','Cross-entropy','Hinge'],2,'Softmax + many classes → cross-entropy: −ln of the probability given to the true class.'],
+ ['True class gets probability 0.1. Cross-entropy loss ≈ ?',['0.105','0.693','2.303'],2,'−ln(0.1) = 2.303. (0.105 would be −ln 0.9.)'],
+ ['Your house-price data has a few crazy outliers. Which loss is most robust?',['MSE','MAE'],1,'MAE grows linearly with the error, so one huge error doesn\'t dominate. MSE squares it.'],
+ ['Hinge loss with y = +1 and score s = 2 is…',['0','1','3'],0,'max(0, 1 − 1·2) = max(0, −1) = 0. Correct side with margin ≥ 1 → no loss.']
+]);
+
+/* idea 4: rolling ball */
+const GL=w=>(w-3)**2,GG=w=>2*(w-3),W0g=-2;
+let gw=W0g,gpath=[W0g],gbusy=false;
+const drawGd=()=>{const s=$('gdSvg'),W=s.clientWidth,H=s.clientHeight,l=12,r=12,t=16,b=30,x0=-3,x1=9,LM=36;
+ const sx=w=>l+(w-x0)/(x1-x0)*(W-l-r),sy=L=>t+(1-Math.min(L,LM*1.05)/LM)*(H-t-b);
+ let d='';for(let i=0;i<=120;i++){const w=x0+i/120*(x1-x0);d+=(i?'L':'M')+sx(w).toFixed(1)+' '+sy(GL(w)).toFixed(1)}
+ const vis=gpath.filter(w=>w>=x0-1&&w<=x1+1);
+ const arr=gpath.slice(1).map((w,i)=>{const a=gpath[i];if(Math.abs(a-3)>7||Math.abs(w-3)>7)return'';return`<path d="M${sx(a)} ${sy(GL(a))} Q${(sx(a)+sx(w))/2} ${Math.min(sy(GL(a)),sy(GL(w)))-30} ${sx(w)} ${sy(GL(w))}" fill="none" stroke="#ff6f59" stroke-width="2" marker-end="url(#ah2)"/>`}).join('');
+ const cw=Math.max(x0,Math.min(x1,gw));
+ s.innerHTML=`<defs><marker id="ah2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker><clipPath id="cpg"><rect width="${W}" height="${H}"/></clipPath></defs>
+ <path d="${d}" fill="none" stroke="#e6f5c8" stroke-width="3" clip-path="url(#cpg)"/>
+ <line x1="${sx(3)}" x2="${sx(3)}" y1="${sy(0)}" y2="${H-b+6}" stroke="#cfe3da" stroke-dasharray="3 4"/>
+ <text x="${sx(3)}" y="${H-8}" text-anchor="middle">minimum (w = 3)</text>
+ ${arr}${vis.map(w=>`<circle cx="${sx(w)}" cy="${sy(GL(w))}" r="4" fill="#ff6f59" opacity=".6"/>`).join('')}
+ <circle cx="${sx(cw)}" cy="${sy(GL(cw))-11}" r="11" fill="#fff" stroke="#00463c" stroke-width="2"/>`;};
+const roGd=new ResizeObserver(drawGd);roGd.observe($('gdFig'));
+const gdShow=msg=>{const e=+$('eta').value;$('etaT').textContent=e.toFixed(2);
+ $('gdN').textContent=gpath.length-1;$('gdW').textContent=n4(gw);$('gdG').textContent=n4(GG(gw));$('gdL').textContent=n4(GL(gw));
+ const Ls=gpath.slice(1).map(GL),mx=GL(W0g);$('gdH').innerHTML=Ls.map(v=>`<i style="height:${Math.max(2,Math.min(100,v/mx*100))}%"></i>`).join('')||'<span style="color:#cfe3da;font-size:14px;align-self:center">bars appear as you step</span>';
+ const v=e<0.08?['Too small','bad']:e<0.75?['Good','']:e<1?['Too big: zig-zag','bad']:['Diverges','bad'];
+ $('gdV').textContent=v[0];$('gdV').className='verdict '+v[1];
+ if(msg)$('gdSay').innerHTML=msg;drawGd();};
+const gdStep=()=>{const e=+$('eta').value,g=GG(gw),wn=gw-e*g;
+ const msg=`<b>Step ${gpath.length}:</b> slope at w = ${n4(gw)} is ${n4(g)}. w ← ${n4(gw)} − ${e.toFixed(2)} × (${n4(g)}) = <b>${n4(wn)}</b>.`;
+ gw=wn;gpath.push(wn);gdShow(msg+(Math.abs(wn-3)>30?' The ball flew off: <b>diverged</b>.':''));};
+$('gdStep').onclick=()=>{if(!gbusy&&Math.abs(gw-3)<=30)gdStep()};
+$('gdRun').onclick=async()=>{if(gbusy)return;gbusy=true;for(let i=0;i<10&&Math.abs(gw-3)<=30;i++){gdStep();await wait(260)}gbusy=false};
+const gdReset=()=>{gw=W0g;gpath=[W0g];gdShow('Start at w = −2. The minimum is at w = 3. Press <b>Take one step</b>.')};
+$('gdReset').onclick=gdReset;
+$('eta').addEventListener('input',gdReset);
+document.querySelectorAll('[data-eta]').forEach(b=>b.onclick=()=>{$('eta').value=b.dataset.eta;gdReset()});
+gdReset();
+
+/* idea 4: calculators */
+let gt='iter';
+const gcalc=()=>{let R=[];
+ if(gt==='iter'){let w=+$('gi1').value||0;const e=+$('gi2').value||0,n=Math.min(6,Math.max(1,Math.round(+$('gi3').value||1)));
+  for(let i=0;i<n;i++){const g=GG(w),wn=w-e*g;R.push([`Step ${i+1}`,`slope = 2(w − 3), then w − η·slope`,`2(${M(p(w))} − 3) = ${n4(g)} → ${p(w)} − ${M(e)} × ${M(p(g))}`,`w${i+1} = ${n4(wn)}`,g<0?'Slope negative → w goes up.':g>0?'Slope positive → w goes down.':'Slope 0 → at the minimum.']);w=wn}}
+ else{const th=nums('gv1'),g=nums('gv2'),e=+$('gv3').value||0,n=Math.min(th.length,g.length);
+  if(!n){$('grows').innerHTML='<p>Type numbers separated by commas.</p>';return}
+  for(let i=0;i<n;i++)R.push([`Weight ${i+1}`,'old − η × gradient',`${M(p(th[i]))} − ${M(e)} × ${M(p(g[i]))}`,n4(th[i]-e*g[i]),g[i]<0?'Negative gradient → goes up.':g[i]>0?'Positive gradient → goes down.':'Zero gradient → unchanged.']);
+  R.push(['New θ','all together','',`(${[...Array(n)].map((_,i)=>+(th[i]-e*g[i]).toFixed(4)).join(', ')})`,'Same η for every weight.'])}
+ $('grows').innerHTML=R.map((r,i)=>row(r,i,i===R.length-1)).join('');};
+document.querySelectorAll('#gtabs button').forEach(b=>b.onclick=()=>{gt=b.dataset.t;document.querySelectorAll('#gtabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelectorAll('[data-g]').forEach(d=>d.hidden=d.dataset.g!==gt);gcalc()});
+['gi1','gi2','gi3','gv1','gv2','gv3'].forEach(i=>$(i).addEventListener('input',gcalc));
+$('gvSite').onclick=()=>{$('gv1').value='-0.1, -1, 0.5';$('gv2').value='-0.4667, -0.2, 0.2667';$('gv3').value='0.1';gcalc()};
+gcalc();
+
+mkQuiz('quiz4',[
+ ['Why is there a minus sign in θ − η·∇L?',['To make the weights smaller','Because the gradient points uphill, and we want to go down','To keep the loss positive'],1,'The gradient points toward the steepest increase of the loss. Stepping against it lowers the loss.'],
+ ['Training loss jumps up and down and keeps getting bigger. Most likely…',['η too small','η too large','Too much data'],1,'Overshooting the valley on every step → oscillation and divergence. Lower the learning rate.'],
+ ['w = 2, ∂L/∂w = −4, η = 0.25. New w?',['1','3','2.25'],1,'2 − 0.25 × (−4) = 2 + 1 = 3. Negative gradient → w goes up.'],
+ ['At the minimum of the loss, the gradient is…',['Largest','Zero','Negative'],1,'The bottom of the valley is flat, so the slope is 0 and the update stops changing w.']
+]);
+
+/* idea 5: batches */
+let bsz=24,bpath=[],bbusy=false;
+const BA=1,BB=4,BS=[-4,3];
+const bPaths={};
+[24,6,1].forEach(B=>{let r=B*7+3;const rn=()=>((r=r*16807%2147483647)/2147483647-0.5)*2;
+ const noise=B===24?0:B===6?0.9:1.9,eta=B===24?0.42:B===6?0.2:0.06;let [x,y]=BS;const P=[[x,y]];
+ for(let k=0;k<24/B;k++){const gx=BA*x+noise*rn(),gy=BB*y+noise*rn();x-=eta*gx;y-=eta*gy;P.push([x,y])}bPaths[B]=P});
+const drawB=()=>{const s=$('bSvg'),W=s.clientWidth,H=s.clientHeight,cx=W*0.62,cy=H*0.55,k=Math.min(W/11,H/7.5);
+ const X=x=>cx+x*k,Y=y=>cy-y*k;
+ const rings=[0.5,1.5,3,5,8,12].map(c=>`<ellipse cx="${cx}" cy="${cy}" rx="${Math.sqrt(2*c/BA)*k}" ry="${Math.sqrt(2*c/BB)*k}" fill="none" stroke="#2f7a6c" stroke-width="1.5"/>`).join('');
+ const P=bpath;
+ s.innerHTML=`${rings}<circle cx="${cx}" cy="${cy}" r="5" fill="#cfe3da"/><text x="${cx+10}" y="${cy+18}">minimum</text>
+ <text x="${X(BS[0])}" y="${Y(BS[1])-14}" text-anchor="middle">start</text>
+ ${P.length>1?`<polyline points="${P.map(q=>X(q[0])+','+Y(q[1])).join(' ')}" fill="none" stroke="#ff6f59" stroke-width="2.5" stroke-linejoin="round"/>`:''}
+ ${P.map(q=>`<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="3.5" fill="#ff6f59"/>`).join('')}
+ <circle cx="${X(BS[0])}" cy="${Y(BS[1])}" r="7" fill="#fff"/>`;};
+const roB=new ResizeObserver(drawB);roB.observe($('bFig'));
+const bInfo={24:'<b>Full batch:</b> look at all 24 samples, average their gradients, take <b>one</b> careful step. Smooth, but only 1 update per epoch and needs all data in memory.',6:'<b>Mini-batch:</b> 6 samples per step → <b>4</b> updates per epoch. A little wobble, much faster progress. This is what everyone uses.',1:'<b>SGD:</b> one random sample per step → <b>24</b> updates per epoch. Each step is a noisy guess, so the path zig-zags. The noise can kick it out of local minima.'};
+const bReset=()=>{bpath=[BS];$('cells').innerHTML='<i></i>'.repeat(24);$('bB').textContent=bsz;$('bT').textContent=24/bsz;$('bU').textContent=0;$('bSay').innerHTML=bInfo[bsz];drawB()};
+document.querySelectorAll('#btabs button').forEach(b=>b.onclick=()=>{if(bbusy)return;bsz=+b.dataset.b;document.querySelectorAll('#btabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));bReset()});
+$('bPlay').onclick=async()=>{if(bbusy)return;bbusy=true;bReset();const cs=[...$('cells').children],P=bPaths[bsz],n=24/bsz,ms=bsz===1?160:bsz===6?520:1100;
+ for(let k=0;k<n;k++){const idx=bsz===1?[[5,17,2,11,20,8,14,0,23,9,3,.8,6,21,12,1,19,7,15,10,22,4,13,18][k]]:[...Array(bsz)].map((_,i)=>k*bsz+i);
+  idx.forEach(i=>cs[i].className='on');await wait(ms*0.6);bpath=P.slice(0,k+2);$('bU').textContent=k+1;drawB();idx.forEach(i=>cs[i].className='done');await wait(ms*0.4)}
+ $('bSay').innerHTML=bInfo[bsz]+` <b>Epoch done: ${n} update${n>1?'s':''}.</b>`;bbusy=false};
+bReset();
+
+/* idea 5: calculators */
+let kt='count';
+const kcalc=()=>{let R=[];
+ if(kt==='count'){const N=Math.max(0,Math.round(+$('k1').value||0)),B=Math.max(1,Math.round(+$('k2').value||1)),E=Math.max(1,Math.round(+$('k3').value||1)),it=Math.ceil(N/B),rem=N-(it-1)*B;
+  R=[['Iterations per epoch','⌈N ÷ B⌉',`${M(N)} ÷ ${M(B)} = ${+(N/B).toFixed(4)}`,`${it} per epoch`,N%B?`Not a whole number → round up. The last batch has only ${rem} samples.`:'Divides exactly: every batch is full.'],
+     ['Total iterations','per epoch × E',`${M(it)} × ${M(E)}`,`${it*E} updates`,'Each iteration = one forward pass on a batch + backprop + one update.'],
+     ['Name of this setup','B = 1? B = N?','',B===1?'SGD':B>=N?'Full batch':'Mini-batch',B===1?'One sample per update.':B>=N?'All data per update: 1 update per epoch.':'The usual choice in practice.']];}
+ else{const G=$('a1').value.split('\n').map(l=>l.split(/[,\s]+/).filter(Boolean).map(Number)).filter(r=>r.length&&r.every(v=>!isNaN(v))),th=nums('a2'),e=+$('a3').value||0;
+  const d=Math.min(th.length,...G.map(r=>r.length));
+  if(!G.length||!d){$('krows').innerHTML='<p>Type one gradient per line, numbers separated by commas.</p>';return}
+  const n=G.length,sum=[...Array(d)].map((_,j)=>G.reduce((a,r)=>a+r[j],0)),avg=sum.map(v=>v/n),nw=th.slice(0,d).map((t,j)=>t-e*avg[j]);
+  R=[['Add component by component','g₁ + g₂ + …',[...Array(d)].map((_,j)=>G.map(r=>M(p(r[j]))).join(' + ')).join('<br>'),`(${sum.map(v=>+v.toFixed(4)).join(', ')})`,`Weight 1 with weight 1, weight 2 with weight 2… across all ${n} samples.`],
+     ['Divide by the number of samples',`ḡ = sum ÷ ${n}`,`(${sum.map(v=>+v.toFixed(4)).join(', ')}) ÷ ${M(n)}`,`(${avg.map(v=>+v.toFixed(4)).join(', ')})`,'This average is the batch gradient.'],
+     ['Update','θ − η · ḡ',[...Array(d)].map((_,j)=>`${p(th[j])} − ${M(e)}×${p(+avg[j].toFixed(4))}`).join('<br>'),`(${nw.map(v=>+v.toFixed(4)).join(', ')})`,'One update for the whole batch.']];}
+ $('krows').innerHTML=R.map((r,i)=>row(r,i,i===R.length-1)).join('');};
+document.querySelectorAll('#ctabs button').forEach(b=>b.onclick=()=>{kt=b.dataset.t;document.querySelectorAll('#ctabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelectorAll('[data-k]').forEach(d=>d.hidden=d.dataset.k!==kt);kcalc()});
+['k1','k2','k3','a1','a2','a3'].forEach(i=>$(i).addEventListener('input',kcalc));
+kcalc();
+
+mkQuiz('quiz5',[
+ ['Which method updates the weights after every single training example?',['Full-batch GD','Stochastic GD (SGD)','Mini-batch GD'],1,'SGD = one randomly chosen sample per update.'],
+ ['For a full-batch XOR update, gradients are…',['Taken from only the first row','Averaged over the four XOR examples','Added without division','Computed only for the output bias'],1,'Full batch averages the gradients of all examples (slide 36: ¼ of the sum of the four).'],
+ ['The dataset is too big to fit in GPU memory. Which method fails?',['Full-batch GD','Mini-batch GD','SGD'],0,'Full batch needs every sample for a single step. Mini-batches of 32–512 fit easily.'],
+ ['N = 2000, batch size 100, 5 epochs. Total iterations?',['20','100','2000'],1,'2000 ÷ 100 = 20 per epoch × 5 epochs = 100.']
+]);
+
+/* idea 6: forward pass */
+const NK=['x1','x2','y','w11','w21','b1','w12','w22','b2','v1','v2','bo'];
+const NP={slide:[0,1,1,4,-4,-2,-4,-4,6,4,4,-8.5],dr:[0,1,1,0.2,0.2,-0.1,-0.2,-0.2,0.1,0.3,0.3,-0.1]};
+let nlit=9;
+const nv=()=>{const o={};NK.forEach(k=>o[k]=+$('n'+k).value||0);return o};
+const fwd=o=>{const z1=o.w11*o.x1+o.w21*o.x2+o.b1,h1=sig(z1),z2=o.w12*o.x1+o.w22*o.x2+o.b2,h2=sig(z2),zo=o.v1*h1+o.v2*h2+o.bo,yh=sig(zo),L=o.y?-Math.log(yh):-Math.log(1-yh);return{z1,h1,z2,h2,zo,yh,L}};
+const drawN=()=>{const s=$('nSvg'),W=s.clientWidth,H=s.clientHeight,o=nv(),F=fwd(o),r=Math.min(38,W/11);
+ const P={x1:[W*.1,H*.25],x2:[W*.1,H*.75],h1:[W*.5,H*.25],h2:[W*.5,H*.75],o:[W*.88,H*.5]};
+ const k4=v=>+v.toFixed(4);
+ const edge=(a,b,lab,t,on)=>{const[x1,y1]=P[a],[x2,y2]=P[b],lx=x1+(x2-x1)*t,ly=y1+(y2-y1)*t;return`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${on?'#e6f5c8':'#2f7a6c'}" stroke-width="${on?3:2}"/><text x="${lx}" y="${ly-6}" text-anchor="middle" style="fill:#fff;font-weight:600">${lab}</text>`};
+ const node=(id,name,val,sub,on)=>{const[x,y]=P[id];return`<circle cx="${x}" cy="${y}" r="${r}" fill="${on?'#e6f5c8':'#0b5a4d'}" stroke="#e6f5c8" stroke-width="2"/><text x="${x}" y="${y-4}" text-anchor="middle" style="fill:${on?'#00463c':'#fff'};font-weight:700;stroke:none">${name}</text><text x="${x}" y="${y+13}" text-anchor="middle" style="fill:${on?'#00463c':'#cfe3da'};stroke:none">${on?val:'?'}</text>${sub?`<text x="${x}" y="${id==='h1'?y-r-10:y+r+18}" text-anchor="middle">${on?sub:''}</text>`:''}`};
+ s.innerHTML=edge('x1','h1','w₁₁='+o.w11,.5,nlit>=1)+edge('x2','h1','w₂₁='+o.w21,.68,nlit>=1)+edge('x1','h2','w₁₂='+o.w12,.68,nlit>=2)+edge('x2','h2','w₂₂='+o.w22,.5,nlit>=2)+edge('h1','o','v₁='+o.v1,.45,nlit>=3)+edge('h2','o','v₂='+o.v2,.45,nlit>=3)+
+  node('x1','x₁',o.x1,'',true)+node('x2','x₂',o.x2,'',true)+node('h1','h₁',k4(F.h1),'z₁ = '+k4(F.z1)+', b₁ = '+o.b1,nlit>=1)+node('h2','h₂',k4(F.h2),'z₂ = '+k4(F.z2)+', b₂ = '+o.b2,nlit>=2)+node('o','ŷ',k4(F.yh),'class '+(F.yh>=0.5?1:0)+(nlit>=4?' · L = '+k4(F.L):''),nlit>=3);};
+const roN=new ResizeObserver(drawN);roN.observe($('nFig'));
+const nrows=()=>{const o=nv(),F=fwd(o);
+ const R=[['Hidden 1','z₁ = w₁₁x₁ + w₂₁x₂ + b₁',`${M(p(o.w11))}×${M(o.x1)} + ${M(p(o.w21))}×${M(o.x2)} + ${M(p(o.b1))} = ${n4(F.z1)}<br>h₁ = σ(${n4(F.z1)})`,'h₁ = '+n4(F.h1),o.x1===0?'x₁ = 0, so the w₁₁ term is just 0.':'Multiply each input by its weight, add the bias, then sigmoid.'],
+  ['Hidden 2','z₂ = w₁₂x₁ + w₂₂x₂ + b₂',`${M(p(o.w12))}×${M(o.x1)} + ${M(p(o.w22))}×${M(o.x2)} + ${M(p(o.b2))} = ${n4(F.z2)}<br>h₂ = σ(${n4(F.z2)})`,'h₂ = '+n4(F.h2),'Same recipe, second neuron.'],
+  ['Output','z<sub>o</sub> = v₁h₁ + v₂h₂ + b<sub>o</sub>',`${M(p(o.v1))}×${M(n4(F.h1))} + ${M(p(o.v2))}×${M(n4(F.h2))} + ${M(p(o.bo))} = ${n4(F.zo)}<br>ŷ = σ(${n4(F.zo)})`,'ŷ = '+n4(F.yh),`The hidden outputs are now the inputs. ŷ ${F.yh>=0.5?'≥ 0.5 → class 1':'< 0.5 → class 0'}; true y = ${o.y}${(F.yh>=0.5?1:0)===o.y?' ✓':' ✗ (wrong)'}.`],
+  ['Loss (BCE)',o.y?'y = 1 → L = −ln(ŷ)':'y = 0 → L = −ln(1 − ŷ)',o.y?`−ln(${M(n4(F.yh))})`:`−ln(1 − ${M(n4(F.yh))})`,'L = '+n4(F.L),'Keep h₁, h₂ and ŷ written down: backprop (Idea 7) reuses all of them.']];
+ $('nrows').innerHTML=R.map((r,i)=>row(r,i,i===3)).join('');};
+const nUpd=()=>{nrows();drawN()};
+const nSet=k=>{NP[k].forEach((v,i)=>$('n'+NK[i]).value=v);nlit=9;$('nSay').innerHTML=k==='slide'?'Slide 26 numbers, x = (0, 1), y = 1. Press <b>Play</b>. (w₁₁ and w₁₂ are not in the slide table: x₁ = 0 makes them irrelevant here.)':'Dr\'s site question, x = (0, 1), y = 1. Try it on paper first.';nUpd()};
+NK.forEach(k=>$('n'+k).addEventListener('input',()=>{nlit=9;nUpd()}));
+$('nSlide').onclick=()=>nSet('slide');$('nDr').onclick=()=>nSet('dr');
+$('nPlay').onclick=async()=>{const o=nv(),F=fwd(o);const msg=[`<b>Hidden 1:</b> z₁ = ${n4(F.z1)} → h₁ = σ(z₁) = ${n4(F.h1)}`,`<b>Hidden 2:</b> z₂ = ${n4(F.z2)} → h₂ = ${n4(F.h2)}`,`<b>Output:</b> z<sub>o</sub> = ${n4(F.zo)} → ŷ = ${n4(F.yh)} → class ${F.yh>=0.5?1:0} (true y = ${o.y})`,`<b>Loss:</b> L = ${n4(F.L)}${F.L>1?': big, the network is very wrong.':'.'}`];
+ for(nlit=0;nlit<=4;nlit++){drawN();if(nlit)$('nSay').innerHTML=msg.slice(0,nlit).join('<br>');await wait(900)}nlit=9;};
+nSet('slide');
+
+mkQuiz('quiz6',[
+ ['In this course\'s notation, w₂₁ connects…',['x₁ to h₂','x₂ to h₁','h₂ to the output'],1,'wᵢⱼ = from input i to hidden j. So w₂₁: input 2 → hidden 1.'],
+ ['How many trainable parameters does a 2–2–1 MLP have?',['6','7','9'],2,'2×2 hidden weights + 2 hidden biases + 2 output weights + 1 output bias = 9.'],
+ ['x = (0, 1). Which weights have no effect on z₁ and z₂?',['w₁₁ and w₁₂','w₂₁ and w₂₂','v₁ and v₂'],0,'Both multiply x₁ = 0, so their terms vanish (and their gradients will be 0 too).'],
+ ['ŷ = 0.0069 and the true label is 1. The network predicts…',['class 1 (correct)','class 0 (wrong)'],1,'0.0069 < 0.5 → class 0. XOR(0,1) = 1, so it\'s wrong, which is why the loss is big (4.97).']
+]);
+
+/* idea 7: backprop */
+let bpStage=9;
+const bwd=(o,F)=>{const dO=F.yh-o.y,d1=dO*o.v1*F.h1*(1-F.h1),d2=dO*o.v2*F.h2*(1-F.h2);
+ return{dO,d1,d2,g:{v1:dO*F.h1,v2:dO*F.h2,bo:dO,w11:d1*o.x1,w21:d1*o.x2,b1:d1,w12:d2*o.x1,w22:d2*o.x2,b2:d2}}};
+const drawBp=()=>{const s=$('bpSvg'),W=s.clientWidth,H=s.clientHeight,o=nv(),F=fwd(o),B=bwd(o,F),r=Math.min(38,W/11),k4=v=>+v.toFixed(4);
+ const P={x1:[W*.1,H*.25],x2:[W*.1,H*.75],h1:[W*.5,H*.25],h2:[W*.5,H*.75],o:[W*.88,H*.5]};
+ const edge=(a,b,lab,t,on)=>{const[x1,y1]=P[a],[x2,y2]=P[b],lx=x1+(x2-x1)*t,ly=y1+(y2-y1)*t;return`<line x1="${x2}" y1="${y2}" x2="${x1}" y2="${y1}" stroke="${on?'#ff6f59':'#2f7a6c'}" stroke-width="${on?3:2}" ${on?'marker-end="url(#ah3)"':''}/>${on?`<text x="${lx}" y="${ly-7}" text-anchor="middle" style="fill:#fff;font-weight:600">${lab}</text>`:''}`};
+ const node=(id,name,val,sub,on)=>{const[x,y]=P[id];return`<circle cx="${x}" cy="${y}" r="${r}" fill="${on?'#ff6f59':'#0b5a4d'}" stroke="${on?'#ff6f59':'#2f7a6c'}" stroke-width="2"/><text x="${x}" y="${y-4}" text-anchor="middle" style="fill:#fff;font-weight:700;stroke:none">${name}</text><text x="${x}" y="${y+13}" text-anchor="middle" style="fill:#fff;stroke:none">${val}</text>${sub&&on?`<text x="${x}" y="${id==='h1'?y-r-10:y+r+18}" text-anchor="middle">${sub}</text>`:''}`};
+ const st=bpStage;
+ s.innerHTML=`<defs><marker id="ah3" viewBox="0 0 10 10" refX="${r/2+8}" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker></defs>`+
+  edge('h1','o','∂v₁='+k4(B.g.v1),.45,st>=2)+edge('h2','o','∂v₂='+k4(B.g.v2),.45,st>=2)+
+  edge('x1','h1','∂w₁₁='+k4(B.g.w11),.5,st>=4)+edge('x2','h1','∂w₂₁='+k4(B.g.w21),.68,st>=4)+edge('x1','h2','∂w₁₂='+k4(B.g.w12),.68,st>=4)+edge('x2','h2','∂w₂₂='+k4(B.g.w22),.5,st>=4)+
+  node('x1','x₁',o.x1,'',false)+node('x2','x₂',o.x2,'',false)+
+  node('h1','h₁',st>=3?'δ₁='+k4(B.d1):k4(F.h1),'∂b₁ = '+k4(B.g.b1),st>=3)+node('h2','h₂',st>=3?'δ₂='+k4(B.d2):k4(F.h2),'∂b₂ = '+k4(B.g.b2),st>=3)+
+  node('o','ŷ',st>=1?'δₒ='+k4(B.dO):k4(F.yh),'∂bₒ = '+k4(B.g.bo),st>=1);};
+const roBp=new ResizeObserver(drawBp);roBp.observe($('bpFig'));
+const bpCalc=()=>{const o=nv(),F=fwd(o),B=bwd(o,F),e=+$('bpEta').value||0,G=B.g;
+ const R=[['Output error','δₒ = ŷ − y',`${M(n4(F.yh))} − ${M(o.y)}`,'δₒ = '+n4(B.dO),B.dO<0?'Negative → ŷ is too small; the update will push it up.':'Positive → ŷ is too big; the update will push it down.'],
+  ['Output gradients','∂v₁ = δₒh₁ · ∂v₂ = δₒh₂ · ∂bₒ = δₒ',`${p(+B.dO.toFixed(4))}×${M(n4(F.h1))} · ${p(+B.dO.toFixed(4))}×${M(n4(F.h2))}`,`${n4(G.v1)} · ${n4(G.v2)} · ${n4(G.bo)}`,'δ of the output × the value coming in on that line.'],
+  ['Hidden errors','δⱼ = δₒ · vⱼ · hⱼ(1 − hⱼ)',`δ₁ = ${p(+B.dO.toFixed(4))}×${M(p(o.v1))}×${M(n4(F.h1))}(1 − ${n4(F.h1)})<br>δ₂ = ${p(+B.dO.toFixed(4))}×${M(p(o.v2))}×${M(n4(F.h2))}(1 − ${n4(F.h2)})`,`δ₁ = ${n4(B.d1)} · δ₂ = ${n4(B.d2)}`,'Back along the line (× v, the OLD v), then through the sigmoid (× h(1 − h)).'+(Math.abs(B.d1)<0.02&&Math.abs(F.h1-0.5)>0.45?' h₁ is near 0 or 1, so h(1 − h) ≈ 0: a vanishing gradient.':'')],
+  ['Hidden gradients','∂wᵢⱼ = δⱼ · xᵢ · ∂bⱼ = δⱼ',`∂w₁₁ = δ₁×${M(o.x1)} · ∂w₂₁ = δ₁×${M(o.x2)}<br>∂w₁₂ = δ₂×${M(o.x1)} · ∂w₂₂ = δ₂×${M(o.x2)}`,`${n4(G.w11)}, ${n4(G.w21)}<br>${n4(G.w12)}, ${n4(G.w22)}`,'Same pattern as the output layer: δ into the neuron × the input on that line.']];
+ $('bprows').innerHTML=R.map((r,i)=>row(r,i,false)).join('');
+ const names=[['v1','v₁'],['v2','v₂'],['bo','bₒ'],['w11','w₁₁'],['w21','w₂₁'],['b1','b₁'],['w12','w₁₂'],['w22','w₂₂'],['b2','b₂']];
+ $('bpTable').innerHTML='<thead><tr><th>Parameter</th><th>Old</th><th>Gradient</th><th>New = old − η·grad</th></tr></thead><tbody>'+names.map(([k,nm])=>{const g=G[k],nw=o[k]-e*g;return`<tr><td>${nm}</td><td>${o[k]}</td><td>${n4(g)}</td><td class="${Math.abs(g)<1e-12?'':'ch'}">${Math.abs(g)<1e-12?o[k]+' (unchanged)':n4(nw)}</td></tr>`}).join('')+'</tbody>';};
+const bpUpd=()=>{bpStage=9;drawBp();bpCalc()};
+NK.forEach(k=>$('n'+k).addEventListener('input',bpUpd));$('bpEta').addEventListener('input',bpCalc);
+$('bpSlide').onclick=()=>{nSet('slide');bpUpd()};$('bpDr').onclick=()=>{nSet('dr');bpUpd()};
+$('bpPlay').onclick=async()=>{const o=nv(),F=fwd(o),B=bwd(o,F);const msg=['',`<b>1. Output error:</b> δₒ = ${n4(F.yh)} − ${o.y} = ${n4(B.dO)}`,`<b>2. Output gradients:</b> δₒ × h → ∂v₁ = ${n4(B.g.v1)}, ∂v₂ = ${n4(B.g.v2)}`,`<b>3. Hidden errors:</b> δ₁ = ${n4(B.d1)}, δ₂ = ${n4(B.d2)}`,`<b>4. Hidden gradients:</b> δ × x on each input line. Now update all 9 (table below).`];
+ for(bpStage=0;bpStage<=4;bpStage++){drawBp();$('bpSay').innerHTML=msg.slice(1,bpStage+1).join('<br>')||'Starting at the output…';await wait(1100)}bpStage=9;drawBp()};
+bpStage=9;drawBp();bpCalc();
+
+mkQuiz('quiz7',[
+ ['ŷ = 0.3, y = 1. What is δₒ?',['0.7','−0.7','0.21'],1,'δₒ = ŷ − y = 0.3 − 1 = −0.7. Negative → the output should go up.'],
+ ['Which term turns the output error into the hidden error δⱼ?',['δₒ · vⱼ · hⱼ(1 − hⱼ)','δₒ · xᵢ','δₒ · hⱼ'],0,'Back along the line (× vⱼ), then through the sigmoid\'s slope (× hⱼ(1 − hⱼ)).'],
+ ['h₁ = 0.0025. Why is δ₁ tiny?',['Because v₁ is large','Because h₁(1 − h₁) ≈ 0 (the sigmoid is flat there)','Because the loss is small'],1,'A saturated sigmoid has almost zero slope: the vanishing gradient problem.'],
+ ['x = (0, 1). After one update, w₁₁ is…',['unchanged','bigger','smaller'],0,'∂L/∂w₁₁ = δ₁ · x₁ = δ₁ · 0 = 0, so it does not move.']
+]);
+
+/* idea 8: full exam question */
+{const o={x1:1,x2:1,y:0,w11:0.5,w21:-0.5,b1:0.2,w12:0.3,w22:0.2,b2:-0.1,v1:0.6,v2:-0.4,bo:0.1},eta=0.5,F=fwd(o),B=bwd(o,F),G=B.g;
+ const nw={};Object.keys(G).forEach(k=>nw[k]=o[k]-eta*G[k]);
+ const F2=fwd({...o,...nw});
+ const S=[
+  ['Hidden 1: z₁ and h₁',`z₁ = 0.5(1) − 0.5(1) + 0.2 = ${n4(F.z1)} → h₁ = σ(${n4(F.z1)}) = <b>${n4(F.h1)}</b>`],
+  ['Hidden 2: z₂ and h₂',`z₂ = 0.3(1) + 0.2(1) − 0.1 = ${n4(F.z2)} → h₂ = <b>${n4(F.h2)}</b>`],
+  ['Output: z<sub>o</sub>, ŷ and the class',`z<sub>o</sub> = 0.6(${n4(F.h1)}) − 0.4(${n4(F.h2)}) + 0.1 = ${n4(F.zo)} → ŷ = <b>${n4(F.yh)}</b> → class 1, but y = 0: wrong`],
+  ['Loss',`y = 0 → L = −ln(1 − ${n4(F.yh)}) = <b>${n4(F.L)}</b>`],
+  ['Output error δₒ',`δₒ = ${n4(F.yh)} − 0 = <b>${n4(B.dO)}</b> (positive → ŷ must go down)`],
+  ['Output gradients',`∂v₁ = δₒh₁ = <b>${n4(G.v1)}</b> · ∂v₂ = δₒh₂ = <b>${n4(G.v2)}</b> · ∂bₒ = <b>${n4(G.bo)}</b>`],
+  ['Hidden errors δ₁, δ₂ (old v!)',`δ₁ = ${n4(B.dO)} × 0.6 × ${n4(F.h1)}(1 − ${n4(F.h1)}) = <b>${n4(B.d1)}</b><br>δ₂ = ${n4(B.dO)} × (−0.4) × ${n4(F.h2)}(1 − ${n4(F.h2)}) = <b>${n4(B.d2)}</b>`],
+  ['Hidden gradients',`x₁ = x₂ = 1, so every hidden weight's gradient is just its δ:<br>∂w₁₁ = ∂w₂₁ = ∂b₁ = <b>${n4(G.w11)}</b> · ∂w₁₂ = ∂w₂₂ = ∂b₂ = <b>${n4(G.w12)}</b>`],
+  ['Update all 9 (η = 0.5)',`v₁ = <b>${n4(nw.v1)}</b>, v₂ = <b>${n4(nw.v2)}</b>, bₒ = <b>${n4(nw.bo)}</b><br>w₁₁ = <b>${n4(nw.w11)}</b>, w₂₁ = <b>${n4(nw.w21)}</b>, b₁ = <b>${n4(nw.b1)}</b><br>w₁₂ = <b>${n4(nw.w12)}</b>, w₂₂ = <b>${n4(nw.w22)}</b>, b₂ = <b>${n4(nw.b2)}</b>`],
+  ['Sanity check: forward again',`New ŷ = <b>${n4(F2.yh)}</b> → class 0 ✓ · new L = <b>${n4(F2.L)}</b>, down from ${n4(F.L)}. One step fixed this example.`]];
+ $('exSteps').innerHTML=S.map(s=>`<li><span>${s[0]}</span><button class="b1">Check</button><div class="a">${s[1]}</div></li>`).join('');
+ const prog=()=>{const n=$('exSteps').querySelectorAll('li.open').length;$('exN').textContent=n+' / '+S.length;$('exBar').style.width=n/S.length*100+'%'};
+ $('exSteps').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const li=b.closest('li');li.classList.toggle('open');b.textContent=li.classList.contains('open')?'Hide':'Check';prog()});
+ $('exAll').onclick=()=>{$('exSteps').querySelectorAll('li').forEach(li=>{li.classList.add('open');li.querySelector('button').textContent='Hide'});prog()};
+ $('exHide').onclick=()=>{$('exSteps').querySelectorAll('li').forEach(li=>{li.classList.remove('open');li.querySelector('button').textContent='Check'});prog()};
+}
+
+const ideas=['The training loop; scratch vs fine-tuning','Underfitting vs overfitting','Loss functions','Gradient descent','Batch, SGD, mini-batch, epochs','The 2–2–1 XOR network','Backprop: the 5 formulas','Full worked example'];
+const NOW=7;$('road').innerHTML=ideas.map((t,i)=>i<=NOW?`<li class="${i===NOW?'now':''}"><a href="#${i?'idea'+(i+1):'top'}"><b>Idea ${i+1}${i===NOW?' · new':' · done'}</b>${t}</a></li>`:`<li><b>Idea ${i+1}</b>${t}</li>`).join('');
+}
+</script>
+</body>
+</html>

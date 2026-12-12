@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 10 corner lab</title>
+<meta name="claude:search" content="An interactive study page for Chapter 10 of an applied computer vision course: Harris corner detection. You move a window over a small image and watch the shift test and the gradient cloud classify it as flat, edge or corner, then work through the second-moment matrix, eigenvalues, the Harris response and non-maximum suppression step by step. Deep green lab-panel look with lime highlights, built one idea at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday (study), lively but clear
+   IDEA a lab bench: an image you poke with a sliding window
+   PICTURE the training loop as a ring of 4 stations with the weight's dial in the middle, running live
+   COLOUR deep green #00463c ground, white, lime #e6f5c8 for "active", coral #ff6f59 for error/loss
+   TYPE Inter Tight 800 display + Inter text
+   LAYOUT laptop: title row, then the ring (left, large) beside the readout panel; phone: title, ring as a list, readout */
+:root{color-scheme:light;--bg:light-dark(#ffffff,#0c1512);--ink:light-dark(#10201c,#e6eee9);--muted:light-dark(#4b5d57,#9cb0a8);--line:light-dark(#d5dfdb,#24322d);--panel:light-dark(#f2f7f4,#13201b);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--teal:light-dark(#00695a,#7fd6c2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:800;margin-bottom:12px}
+h3{font-size:20px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--g);color:#fff}
+.hero .sub{color:#cfe3da;font-size:18px;margin-top:10px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px;margin-bottom:28px}
+.chip{display:inline-block;background:var(--lime);color:var(--g);font-weight:700;border-radius:99px;padding:3px 12px;font-size:14px;margin-bottom:12px}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:stretch}
+.ring{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr auto;gap:14px;min-height:460px}
+.ring>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.st{position:relative;z-index:1;background:#0b5a4d;border:1.5px solid #2f7a6c;border-radius:14px;padding:12px 14px;transition:background .25s,color .25s,transform .25s}
+.st b{display:block;font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:17px}
+.st code{font:500 14px/1.4 ui-monospace,Menlo,monospace;color:#cfe3da;display:block;margin-top:2px}
+.st .v{font:700 20px "Inter Tight",Inter,system-ui,sans-serif;margin-top:6px;white-space:nowrap}
+.st.on{background:var(--lime);color:var(--g);border-color:var(--lime);transform:scale(1.04)}
+.st.on code{color:#185c4f}
+.s1{grid-column:2;grid-row:1}.s2{grid-column:3;grid-row:2;align-self:center}.s3{grid-column:2;grid-row:3}.s4{grid-column:1;grid-row:2;align-self:center}
+.core{grid-column:2;grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:1}
+.core svg{width:100%;max-width:200px;height:auto}
+.core .w{font:800 30px "Inter Tight",Inter,system-ui,sans-serif;white-space:nowrap}
+.core small{color:#cfe3da;font-size:14px}
+.panel{background:#0b5a4d;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.meter{font-size:15px}
+.meter .row{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.track{height:16px;border-radius:9px;background:#063a32;overflow:hidden;position:relative}
+.fill{height:100%;border-radius:9px;transition:width .45s}
+.target{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;right:0}
+.hist{display:flex;align-items:end;gap:4px;height:90px;border-bottom:1px solid #2f7a6c}
+.hist i{flex:1;background:var(--coral);border-radius:3px 3px 0 0;min-height:2px;transition:height .4s}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+button{font:600 16px Inter,sans-serif;border-radius:12px;padding:11px 18px;min-height:44px;cursor:pointer;border:2px solid transparent}
+.b1{background:var(--lime);color:var(--g)}.b1:hover{background:#fff}
+.b2{background:transparent;color:#fff;border-color:#4f8f82}.b2:hover{border-color:#fff}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.say{min-height:3.2em;font-size:15.5px;color:#e9f3ee;background:#063a32;border-radius:12px;padding:10px 12px}
+.say b{color:var(--lime)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.steps li::before{content:counter(s);font:800 30px/1 "Inter Tight",Inter,system-ui,sans-serif;color:var(--teal)}
+.steps p{margin:2px 0 0}
+.note{border-left:4px solid var(--coral);background:var(--panel);padding:12px 16px;border-radius:0 12px 12px 0;margin:16px 0}
+.net{display:flex;gap:10px;align-items:stretch;margin:16px 0 10px}
+.layer{flex:1;border-radius:14px;padding:12px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid var(--line);transition:background .3s,border-color .3s}
+.layer .dots{display:flex;flex-direction:column;gap:6px;align-items:center;flex:1;justify-content:center}
+.layer .dots i{width:16px;height:16px;border-radius:50%;background:var(--muted);transition:background .3s}
+.layer span{font-size:13px;text-align:center;line-height:1.25;color:var(--muted)}
+.layer em{font-style:normal;font:700 13px Inter;padding:2px 8px;border-radius:99px}
+.layer.train{border-color:var(--coral);background:color-mix(in srgb,var(--coral) 10%,transparent)}
+.layer.train .dots i{background:var(--coral)}.layer.train em{background:var(--coral);color:#fff}
+.layer.frozen{background:var(--panel)}
+.layer.frozen .dots i{background:var(--teal)}.layer.frozen em{background:var(--teal);color:var(--bg)}
+.toggle{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.toggle button{background:transparent;color:var(--ink);padding:9px 16px}
+.toggle button[aria-pressed=true]{background:var(--g);color:#fff}
+.bars .row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.bars .t{height:14px;background:var(--panel);border-radius:8px;overflow:hidden}
+.bars .t i{display:block;height:100%;background:var(--g);border-radius:8px;transition:width .5s}
+:root[data-theme=dark] .bars .t i{background:var(--teal)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bars .t i{background:var(--teal)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-size:16px}
+.quiz{background:var(--panel)}
+.q{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.q .opts{display:grid;gap:8px;margin-top:10px}
+.q .opts button{text-align:left;background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-weight:500}
+.q .opts button:hover:not(:disabled){border-color:var(--teal)}
+.q .opts button.ok{background:#d9f2dc;border-color:#2e8b47;color:#0f3d1c}
+.q .opts button.bad{background:#ffe1dc;border-color:var(--coral);color:#6b1a0e}
+.fb{margin-top:10px;font-size:15.5px}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:10px;list-style:none;padding:0;margin:14px 0 0}
+.road li{border:1.5px dashed var(--line);border-radius:12px;padding:10px 14px;color:var(--muted);font-size:15px}
+.road li.now{border:2px solid var(--g);color:var(--ink);background:var(--panel)}
+:root[data-theme=dark] .road li.now{border-color:var(--teal)}
+.road b{display:block;color:inherit}
+.road a{color:inherit;text-decoration:none;display:block}
+footer{font-size:14px;color:var(--muted)}
+.verdict{align-self:flex-start;background:var(--lime);color:var(--g);font:800 22px "Inter Tight",Inter,sans-serif;border-radius:12px;padding:6px 14px}
+.verdict.bad{background:var(--coral);color:#fff}
+.deg{display:block;margin:12px 4px 10px;font-size:16px}
+.deg span{display:block;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:#e6f5c8;height:32px}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig svg text{font:13px Inter,sans-serif;fill:#cfe3da;paint-order:stroke;stroke:#0b5a4d;stroke-width:4px}
+.bars2 .row{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0;font-size:14.5px}
+.bars2 .t{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}.bars2 .t i{display:block;height:100%;border-radius:6px}
+[hidden]{display:none!important}
+.hero .toggle button[aria-pressed=true]{background:var(--lime);color:var(--g)!important}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.cells i{aspect-ratio:1;border-radius:5px;background:#2f7a6c;transition:background .2s,transform .2s}
+.cells i.on{background:var(--lime);transform:scale(1.12)}.cells i.done{background:#5e9c8f}
+textarea{display:block;width:100%;margin-top:6px;font:15px ui-monospace,Menlo,monospace;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.wgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wgrid label{display:flex;flex-direction:column;gap:3px;font-size:14px;color:#cfe3da}
+.wgrid input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#063a32;color:#fff}
+.nn circle{transition:fill .3s}
+.cheat{background:var(--lime);color:var(--g);border-radius:14px;padding:12px 16px;font:700 18px/1.7 "Inter Tight",Inter,sans-serif}
+#bpTable td,#bpTable th{white-space:nowrap}#bpTable td.ch{color:var(--teal);font-weight:700}
+.exsteps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:e}
+.exsteps li{counter-increment:e;background:#0b5a4d;border-radius:12px;padding:10px 14px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.exsteps li::before{content:counter(e);font:800 20px "Inter Tight",Inter,sans-serif;color:var(--lime)}
+.exsteps .a{grid-column:2/-1;font-size:15px;color:#e9f3ee;background:#063a32;border-radius:9px;padding:8px 10px;display:none}
+.exsteps li.open .a{display:block}.exsteps li.open{outline:2px solid var(--lime)}
+.exsteps button{padding:6px 14px;min-height:36px;font-size:15px}
+.calc{background:var(--panel)}
+.calc .chip{background:var(--g);color:#fff}
+mark{background:color-mix(in srgb,var(--coral) 24%,transparent);color:inherit;border-radius:4px;padding:0 3px}
+.cgrid{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:28px;align-items:start;margin-top:18px}
+.inputs{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;position:sticky;top:12px}
+.inputs label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;font-weight:600}
+.inputs input{font:16px Inter,sans-serif;width:6.5em;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.lbl{font-weight:600;margin-bottom:6px}
+.b3{background:var(--panel);color:var(--ink);border:1.5px solid var(--line);font-size:15px;padding:8px 12px;min-height:40px}.b3:hover{border-color:var(--teal)}
+.crow{display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,1.3fr) auto;gap:6px 14px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.crow .n{font:800 26px/1 "Inter Tight",Inter,sans-serif;color:var(--teal);grid-row:span 2}
+.crow .fm{font-weight:600}
+.crow code,.when code{font:500 15px ui-monospace,Menlo,monospace}
+.crow .res{background:var(--g);color:#fff;font:700 17px "Inter Tight",Inter,sans-serif;border-radius:10px;padding:6px 12px;white-space:nowrap;justify-self:end}
+.crow .why{grid-column:2/-1;font-size:14px;color:var(--muted)}
+.crow.end{border-color:var(--teal);border-width:2px}
+.when{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:10px}
+.when div{background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--g);border-radius:12px;padding:14px}
+:root[data-theme=dark] .when div{border-top-color:var(--teal)}
+.when>div>b{display:block;margin-bottom:6px}
+.when span{font-size:15px}
+details.sol{border-top:1px solid var(--line);padding:10px 0}
+details.sol summary{cursor:pointer;font-weight:600;color:var(--teal)}
+@media(max-width:820px){.lab,.grid2,.cgrid{grid-template-columns:minmax(0,1fr)}.inputs{position:static}}
+@media(max-width:600px){.crow{grid-template-columns:32px minmax(0,1fr)}.crow .n{grid-row:span 4}.crow .res{justify-self:start}.crow .why{grid-column:2}}
+@media(max-width:600px){
+ .ring{display:flex;flex-direction:column;min-height:0}.ring>svg{display:none}
+ .core{order:-1;flex-direction:row;gap:14px;justify-content:flex-start}.core svg{max-width:120px}
+ .bars .row{grid-template-columns:7em minmax(0,1fr) 4.6em;font-size:14px}
+ .net{gap:5px}.layer span{font-size:11.5px}
+ table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.grid8{display:grid;gap:3px;margin:0 auto;width:100%}
+.px{display:block;width:100%;aspect-ratio:1;padding:0;min-height:0;border:0;cursor:pointer;border-radius:4px;background:#2f7a6c;transition:background .2s,outline-color .2s;outline:2px solid transparent}
+.px.on{background:var(--lime)}.px.w{outline-color:var(--coral)}
+.big{font:800 clamp(30px,4.5vw,44px)/1 "Inter Tight",Inter,sans-serif;white-space:nowrap}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.cmp div{background:#063a32;border-radius:12px;padding:12px}
+.cmp small{display:block;color:#cfe3da;font-size:13.5px}
+.convrow{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,3fr) minmax(0,4fr);gap:14px;align-items:start}
+.lbl2{color:#cfe3da;font-size:14px;margin-bottom:6px}
+.mat{display:grid;gap:3px}
+.mat span{aspect-ratio:1;display:grid;place-items:center;border-radius:5px;background:#063a32;color:#fff;font:600 clamp(11px,1.4vw,15px) Inter,sans-serif;outline:2px solid transparent;cursor:default}
+.mat span.win{outline-color:var(--lime);background:#2f7a6c}
+.mat span.cur{outline-color:var(--lime)}
+#cvOut span{cursor:pointer}
+.b2[aria-pressed=true]{background:var(--lime);color:var(--g)}
+@media(max-width:600px){.convrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.convrow>div:first-child{grid-column:1/-1}}
+.strip{position:relative;display:grid;gap:3px;margin-top:6px}
+.strip span{aspect-ratio:1;border-radius:5px;background:#2f7a6c;display:grid;place-items:center;color:#cfe3da;font-size:12px}
+.strip span.pad{background:transparent;border:1.5px dashed #6fa89b}
+.strip span.left{background:#8a3b30}
+.strip .win{position:absolute;top:-5px;bottom:-5px;border:3px solid var(--lime);border-radius:8px;background:rgba(230,245,200,.18);transition:left .3s}
+.stops{position:relative;height:30px;margin-top:8px}
+.stops i{position:absolute;top:0;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--lime);color:var(--g);font:700 12px/22px Inter,sans-serif;text-align:center;font-style:normal}
+.sl4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;margin-top:8px}
+.sl4 label{color:#e9f3ee;font-size:15px}.sl4 b{color:var(--lime)}
+.fstack{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fstack .ch{display:grid;gap:2px;width:clamp(48px,9vw,84px)}
+.fstack .ch i{aspect-ratio:1;border-radius:2px}
+.fstack .plus{color:#fff;font:700 18px Inter,sans-serif}
+.fstack .bias{width:22px;height:22px;border-radius:50%;background:var(--coral)}
+.kstack{display:flex;flex-wrap:wrap;gap:5px}
+.kstack i{width:26px;height:26px;border-radius:5px;background:var(--lime);opacity:.85}
+.anet{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.anet button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;background:transparent;border:0;padding:4px;min-height:0;color:#cfe3da;font:500 12.5px Inter,sans-serif}
+.anet button i{display:block;border-radius:6px;background:#2f7a6c;border:2px solid #4f8f82}
+.anet button.pool i{background:#063a32;border-style:dashed}
+.anet button.fc i{background:#8a3b30;border-color:#ff6f59}
+.anet button[aria-pressed=true] i{background:var(--lime);border-color:var(--lime)}
+.anet button[aria-pressed=true]{color:#fff;font-weight:700}
+.img12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;width:100%;max-width:440px;margin:0 auto}
+.img12 button{display:block;width:100%;aspect-ratio:1;padding:0;min-height:0;border:0;border-radius:3px;cursor:pointer}
+.img12 button.in{outline:2px solid var(--coral);outline-offset:-1px}
+.compass{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:260px}
+.compass span{border-radius:10px;padding:8px 4px;text-align:center;font:700 15px Inter,sans-serif;color:#fff;background:#063a32}
+.compass small{display:block;font:500 12px Inter,sans-serif;color:#cfe3da}
+.gin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
+.gin input{font:16px Inter,sans-serif;width:100%;padding:7px 8px;border:1.5px solid #2f7a6c;border-radius:9px;background:#0b5a4d;color:#fff;text-align:center}
+</style></head>
+<body>
+
+<header class="band hero" id="top">
+<div class="wrap">
+ <span class="chip">Chapter 10 · Idea 1 of 4 · S 3–6</span> <a class="chip" href="#idea4" style="background:transparent;color:#e6f5c8;border:1.5px solid #e6f5c8;text-decoration:none">Jump to Idea 4 ↓</a>
+ <h1>What makes a corner a corner?</h1>
+ <p class="sub">Click anywhere on the image to put the 5×5 window there. Then look at two things: what happens when you <b>shift</b> the window, and the <b>cloud of gradients</b> inside it.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px">
+   <div class="img12" id="img"></div>
+   <div class="btns" style="margin-top:14px;justify-content:center"><button class="b2" data-w="8,8">Flat</button><button class="b2" data-w="8,5">Edge</button><button class="b2" data-w="5,5">Corner</button></div>
+  </div>
+  <div class="panel">
+   <div class="verdict" id="cV">Corner</div>
+   <div class="cmp" style="grid-template-columns:auto minmax(0,1fr);align-items:start">
+    <div style="background:transparent;padding:0"><div class="lbl2">Shift test: change when moved 1 px</div><div class="compass" id="comp"></div></div>
+    <div style="background:transparent;padding:0"><div class="lbl2">Gradient cloud (I<sub>x</sub>, I<sub>y</sub>)</div><div class="fig" id="gFig" style="min-height:180px;background:#063a32;border-radius:12px"><svg id="gSvg" role="img" aria-label="Scatter of gradients"></svg></div></div>
+   </div>
+   <div class="say" id="cSay"></div>
+  </div>
+ </div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>The shift test (S 3)</h2>
+  <div class="scroll"><table>
+   <thead><tr><th>Region</th><th>Shift the window…</th></tr></thead>
+   <tbody>
+    <tr><td><b>Flat</b></td><td>in any direction: nothing changes</td></tr>
+    <tr><td><b>Edge</b></td><td>along the edge: nothing changes. Across it: big change. <b>One</b> direction of change.</td></tr>
+    <tr><td><b>Corner</b></td><td>in <b>any</b> direction: big change. Two directions of change.</td></tr>
+   </tbody></table></div>
+  <p style="margin-top:12px">That's why corners are great for matching and tracking: you can pin them down exactly. A point on an edge could slide along it.</p>
+ </div>
+ <div>
+  <h2>The gradient cloud (S 4–6)</h2>
+  <p>For every pixel in the window, the gradient (I<sub>x</sub>, I<sub>y</sub>) says how fast brightness changes left-right and up-down. Plot them all as dots:</p>
+  <div class="scroll"><table>
+   <thead><tr><th>Region</th><th>Cloud shape</th><th>Ellipse</th></tr></thead>
+   <tbody>
+    <tr><td><b>Flat</b></td><td>tiny blob at the origin</td><td>two short axes</td></tr>
+    <tr><td><b>Edge</b></td><td>stretched along one line</td><td>one long, one short</td></tr>
+    <tr><td><b>Corner</b></td><td>spread in two directions</td><td>two long axes</td></tr>
+   </tbody></table></div>
+  <div class="note"><b>Coming next:</b> the ellipse is described by a 2×2 matrix M, and its axis lengths are M's two eigenvalues λ₁, λ₂. That's Idea 2.</div>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>No calculation for this idea: it's the picture you need. Then scroll on to Idea 2.</p>
+ <div id="quiz1"></div>
+ <h3 style="margin-top:24px">Your route through Chapter 10</h3>
+ <ul class="road" id="road"></ul>
+</div>
+</section>
+
+<section class="band hero" id="idea2">
+<div class="wrap">
+ <span class="chip">Chapter 10 · Idea 2 of 4 · S 7–10, 17</span>
+ <h1>The matrix M and its two eigenvalues</h1>
+ <p class="sub">Type the gradients of a 2×2 window (or pick a preset). M summarises the gradient cloud; its eigenvalues λ₁, λ₂ are the ellipse's two axis strengths, and they decide flat, edge or corner.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px">
+   <div class="cmp">
+    <div style="padding:6px"><div class="lbl2">Gradients + ellipse</div><div class="fig" id="elFig" style="min-height:230px"><svg id="elSvg" role="img" aria-label="Gradient points and ellipse"></svg></div></div>
+    <div style="padding:6px"><div class="lbl2">Where (λ₁, λ₂) lands</div><div class="fig" id="lmFig" style="min-height:230px"><svg id="lmSvg" role="img" aria-label="Eigenvalue classification map"></svg></div></div>
+   </div>
+  </div>
+  <div class="panel">
+   <div class="cmp">
+    <div><small>I<sub>x</sub> (2×2 window)</small><div class="gin" id="gx"></div></div>
+    <div><small>I<sub>y</sub> (2×2 window)</small><div class="gin" id="gy"></div></div>
+   </div>
+   <div class="btns"><button class="b2" data-gp="0">Slide exercise</button><button class="b2" data-gp="1">Axis-aligned</button><button class="b2" data-gp="2">Flat</button><button class="b2" data-gp="3">Edge</button></div>
+   <div class="verdict" id="mV">Edge</div>
+   <div class="say" id="mSay" style="font:500 15.5px/1.8 ui-monospace,Menlo,monospace"></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Reading the eigenvalues</h2>
+  <div class="scroll"><table>
+   <thead><tr><th>λ₁ and λ₂</th><th>Region</th></tr></thead>
+   <tbody>
+    <tr><td>both small</td><td><b>Flat</b></td></tr>
+    <tr><td>one large, one small (λ₁ ≫ λ₂)</td><td><b>Edge</b></td></tr>
+    <tr><td>both large and similar</td><td><b>Corner</b></td></tr>
+   </tbody></table></div>
+  <p style="margin-top:12px"><b>Eigenvectors</b> = the ellipse's axis directions = the principal directions of change. <b>Eigenvalues</b> = how strong the change is along each.</p>
+ </div>
+ <div>
+  <h2>The easy case (S 17)</h2>
+  <p>If every gradient is purely horizontal or purely vertical, then every I<sub>x</sub>I<sub>y</sub> = 0, so M is diagonal: <b>M = [a 0; 0 c]</b>, and the eigenvalues are just <b>a and c</b>. No formula needed.</p>
+  <p>Real images have diagonal gradients, so usually you need the full formula below.</p>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Build M and find λ, step by step</h2>
+ <p>Uses the gradients typed above.</p>
+ <div id="mrows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Compute M"</b><span><code>M = [ΣIₓ²  ΣIₓIᵧ ; ΣIₓIᵧ  ΣIᵧ²]</code>: square and multiply pixel by pixel, then add over the window.</span></div>
+  <div><b>"Find the eigenvalues"</b><span><code>λ = ½[(a + c) ± √(b² + (a − c)²)]</code> with b = 2ΣIₓIᵧ.</span></div>
+  <div><b>"Classify"</b><span>Both small → flat · one big → edge · both big → corner.</span></div>
+ </div>
+ <div class="note"><b>The b trap:</b> the slides define <b>b = 2·ΣIₓIᵧ</b>, so the off-diagonal of M is b/2 = ΣIₓIᵧ. Put ΣIₓIᵧ in the matrix and 2ΣIₓIᵧ in the λ formula. Mixing them up gives wrong eigenvalues.</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Classify these eigenvalue pairs (S 7): A (0.2, 0.1), B (120, 1), C (90, 85), D (0, 0)</summary>A <b>flat</b> · B <b>edge</b> · C <b>corner</b> · D <b>flat</b></details>
+  <details class="sol"><summary>b) Iₓ = [2 1; 3 2], Iᵧ = [1 2; 2 3]. Find M and λ.</summary>a = 4+1+9+4 = 18, c = 1+4+4+9 = 18, ΣIₓIᵧ = 2+2+6+6 = 16 → M = [18 16; 16 18]. b = 32: λ = ½[36 ± √(1024 + 0)] = ½[36 ± 32] → <b>λ₁ = 34, λ₂ = 2</b> → edge-like. (Press "Slide exercise" above.)</details>
+  <details class="sol"><summary>c) Four gradients (3,0), (2,0), (0,4), (0,3). M, λ, class?</summary>a = 9 + 4 = 13, c = 16 + 9 = 25, ΣIₓIᵧ = 0 → M = [13 0; 0 25], so <b>λ = 25 and 13</b>: both large and similar → <b>corner</b>. (Press "Axis-aligned".)</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 3.</p>
+ <div id="quiz2"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea3">
+<div class="wrap">
+ <span class="chip">Chapter 10 · Idea 3 of 4 · S 11–16</span>
+ <h1>Harris response: R = det − k·trace²</h1>
+ <p class="sub">One number instead of two eigenvalues. The map shows R for every (λ₁, λ₂): <b style="color:#e6f5c8">lime = corner (R &gt; T)</b>, <b style="color:#ff8b7a">coral = edge (R &lt; 0)</b>, dark = flat / not enough. Move k and watch the corner region change.</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:14px"><div class="fig" id="rFig" style="min-height:330px"><svg id="rSvg" role="img" aria-label="Harris response map"></svg></div></div>
+  <div class="panel">
+   <div class="cmp">
+    <div><small>M = [a s ; s c]</small><div class="gin" style="grid-template-columns:repeat(2,minmax(0,1fr))"><input id="ra" type="number" aria-label="a"><input id="rs" type="number" aria-label="s"><input id="rs2" type="number" aria-label="s copy" disabled><input id="rc" type="number" aria-label="c"></div></div>
+    <div><small>k and threshold T</small><div class="gin" style="grid-template-columns:minmax(0,1fr)"><input id="rk" type="number" step="0.01" aria-label="k"><input id="rT" type="number" aria-label="T"></div></div>
+   </div>
+   <div class="verdict" id="rV">Not a corner</div>
+   <div class="big" id="rBig"></div>
+   <div class="btns"><button class="b2" data-rp="0">Slide 12 (k 0.04)</button><button class="b2" data-rp="1">Same, k 0.06</button><button class="b2" data-rp="2">Slide 16 typo k 0.004</button><button class="b2" data-rp="3">M = [9 3; 3 4]</button><button class="b2" data-rp="4">M = [13 0; 0 25]</button></div>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap grid2">
+ <div>
+  <h2>Why det and trace work</h2>
+  <p><b>det(M) = λ₁λ₂</b>: big only when <b>both</b> eigenvalues are big.</p>
+  <p><b>trace(M) = λ₁ + λ₂</b>: the k·trace² part punishes the case where one is much bigger than the other (an edge).</p>
+  <p><b>Why not just compute λ?</b> Eigenvalues need a square root at every pixel. det = ac − s² and trace = a + c are just multiply and add, so it's much cheaper.</p>
+ </div>
+ <div>
+  <h2>Reading R</h2>
+  <div class="scroll"><table>
+   <tbody>
+    <tr><td>R large positive (&gt; T)</td><td><b>Corner</b></td></tr>
+    <tr><td>R negative</td><td><b>Edge</b></td></tr>
+    <tr><td>|R| small</td><td><b>Flat</b></td></tr>
+    <tr><td>k</td><td>usually 0.04–0.06. Bigger k → more punishment → fewer corners</td></tr>
+    <tr><td>Rotation</td><td>eigenvalues, det and trace <b>unchanged</b> → Harris is rotation invariant</td></tr>
+    <tr><td>Scale</td><td><b>not</b> invariant: zoom into a corner and it looks like an edge</td></tr>
+   </tbody></table></div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>R in 4 lines</h2>
+ <p>Uses M, k and T from above.</p>
+ <div id="rrows" style="margin-top:14px"></div>
+ <div class="when" style="margin-top:20px">
+  <div><b>"Find det and trace"</b><span><code>det = a·c − s²</code>, <code>trace = a + c</code> (s = the off-diagonal ΣIₓIᵧ).</span></div>
+  <div><b>"Compute the Harris response"</b><span><code>R = det − k·trace²</code>. Square the trace before multiplying by k.</span></div>
+  <div><b>"Is it a corner?"</b><span>Compare R with T. R &lt; 0 → edge. Small → flat.</span></div>
+  <div><b>Given λ instead of M?</b><span><code>R = λ₁λ₂ − k(λ₁ + λ₂)²</code>: same thing.</span></div>
+ </div>
+ <div class="note"><b>Use the k the question gives.</b> The slide 12 window gives R = 16.16 with k = 0.04 (not a corner, T = 30), −9.76 with k = 0.06 (edge), and 62.816 with slide 16's typo k = 0.004 (a "corner"!). Try all three presets above.</div>
+ <h3 style="margin-top:24px">Your turn</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) M = [9 3; 3 4], k = 0.04. det, trace, R?</summary>det = 9·4 − 3·3 = <b>27</b>, trace = <b>13</b>, R = 27 − 0.04·169 = 27 − 6.76 = <b>20.24</b></details>
+  <details class="sol"><summary>b) M = [18 16; 16 18], k = 0.04, T = 30. Corner?</summary>det = 324 − 256 = 68, trace = 36, R = 68 − 0.04·1296 = 68 − 51.84 = <b>16.16</b> &lt; 30 → <b>not a corner</b> (λ = 34 and 2: edge-like).</details>
+  <details class="sol"><summary>c) Same corner before and after rotation: M₁ = [7 0; 0 3], M₂ = [5 2; 2 5]. R for each (k = 0.04)?</summary>Both: trace = 10, det = 21 (7·3 and 25 − 4). R = 21 − 0.04·100 = <b>17</b> for both. Rotation doesn't change R.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <p>Then scroll on to Idea 4.</p>
+ <div id="quiz3"></div>
+</div>
+</section>
+
+<section class="band hero" id="idea4">
+<div class="wrap">
+ <span class="chip">Chapter 10 · Idea 4 of 4 · S 20–23</span>
+ <h1>Non-maximum suppression: one dot per corner</h1>
+ <p class="sub">R is high in a whole blob around each corner. NMS keeps only the peak: slide a 3×3 window, and a pixel survives only if it is the <b>largest</b> in its window (and above the threshold).</p>
+ <div class="lab" style="margin-top:24px">
+  <div class="panel" style="padding:16px">
+   <div class="lbl2">R values (threshold T = 20)</div>
+   <div class="mat" id="nmsG" style="grid-template-columns:repeat(8,minmax(0,1fr))"></div>
+  </div>
+  <div class="panel">
+   <div class="verdict" id="nmsV">Ready</div>
+   <div class="say" id="nmsSay" style="font:500 15.5px/1.7 ui-monospace,Menlo,monospace">Press <b>Play</b> or click any cell.</div>
+   <div class="btns"><button class="b1" id="nmsPlay">Play NMS</button><button class="b2" id="nmsReset">Start over</button></div>
+   <p style="color:#cfe3da;font-size:14px;margin:0">Lime outline = kept. Faded = suppressed or below T.</p>
+  </div>
+ </div>
+</div>
+</section>
+
+<section class="band calc">
+<div class="wrap">
+ <span class="chip">Calculation</span>
+ <h2>Keep or suppress?</h2>
+ <div class="when">
+  <div><b>The rule</b><span>Look at the centre and its 8 neighbours. Centre is the biggest → <b>keep</b>. Any neighbour bigger → <b>suppress</b> (set to 0).</span></div>
+  <div><b>With a threshold</b><span>Also drop anything with R ≤ T, even if it is a local max.</span></div>
+  <div><b>Why</b><span>One clean point per corner instead of a blob of neighbours.</span></div>
+ </div>
+ <h3 style="margin-top:24px">Your turn (slide windows)</h3>
+ <div class="q" style="margin-top:8px">
+  <details class="sol"><summary>a) Window rows [3 5 4], [6 12 7], [2 9 1]. Keep the centre?</summary>Centre 12 is the largest of all 9 → <b>retain</b>.</details>
+  <details class="sol"><summary>b) Window rows [5 11 3], [2 8 6], [4 7 1]. Keep the centre?</summary>11 &gt; 8, so the centre isn't the maximum → <b>suppress</b>.</details>
+ </div>
+</div>
+</section>
+
+<section class="band quiz">
+<div class="wrap">
+ <h2>Quick check</h2>
+ <div id="quiz4"></div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+ <h2>Chapter 10 on one screen</h2>
+ <div class="scroll"><table>
+  <thead><tr><th>Question says…</th><th>You do…</th></tr></thead>
+  <tbody>
+   <tr><td>"What is a corner?"</td><td>Change in every shift direction; gradients in two directions.</td></tr>
+   <tr><td>"Build M"</td><td>a = ΣIₓ², c = ΣIᵧ², off-diagonal ΣIₓIᵧ (b = 2ΣIₓIᵧ).</td></tr>
+   <tr><td>"Eigenvalues"</td><td>λ = ½[(a + c) ± √(b² + (a − c)²)]. Diagonal M → λ = a, c.</td></tr>
+   <tr><td>"Classify from λ"</td><td>Both small = flat · one big = edge · both big = corner.</td></tr>
+   <tr><td>"Harris response"</td><td>det = ac − s², trace = a + c, R = det − k·trace². R &gt; T corner, R &lt; 0 edge.</td></tr>
+   <tr><td>"Rotation / scale"</td><td>Rotation: λ, det, trace unchanged. Not scale invariant.</td></tr>
+   <tr><td>"Non-maximum suppression"</td><td>Keep the centre only if it is the max of its window.</td></tr>
+  </tbody></table></div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap"><a href="index.html">← Exam questions solved</a> · Made for my own revision of CSBP441 Chapter 10 (LN_10, Corners; on the doctor's site this is "LN11"). Slide numbers follow the lecture file. Trust the slides and the doctor if anything differs.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const wait=ms=>new Promise(r=>setTimeout(r,matchMedia('(prefers-reduced-motion: reduce)').matches?0:ms));
+const n4=v=>(v<0?'−':'')+Math.abs(v).toFixed(4);
+const p=v=>v<0?'('+v+')':String(v);
+const M=s=>`<mark>${s}</mark>`;
+const fmt=v=>(+v.toFixed(4)).toLocaleString('en-US',{maximumFractionDigits:4});
+const row=(r,i,last)=>`<div class="crow${last?' end':''}"><span class="n">${i+1}</span><span class="fm">${r[0]}<br><code>${r[1]}</code></span><code>${r[2]}</code><span class="res">${r[3]}</span><span class="why">${r[4]}</span></div>`;
+const mkQuiz=(id,Q)=>{
+ $(id).innerHTML=Q.map((q,i)=>`<div class="q" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button data-j="${j}">${String.fromCharCode(65+j)}. ${o}</button>`).join('')}</div><div class="fb" aria-live="polite"></div></div>`).join('');
+ $(id).addEventListener('click',e=>{const b=e.target.closest('.opts button');if(!b)return;const box=b.closest('.q'),q=Q[box.dataset.i],j=+b.dataset.j;
+  box.querySelectorAll('.opts button').forEach(x=>{x.disabled=true;if(+x.dataset.j===q[2])x.classList.add('ok')});if(j!==q[2])b.classList.add('bad');
+  box.querySelector('.fb').innerHTML=(j===q[2]?'<b style="color:#2e8b47">✓ Correct.</b> ':'<b style="color:var(--coral)">✗ Not quite.</b> ')+q[3];});
+};
+
+/* idea 1: window on an image */
+const I=[...Array(12)].map((_,r)=>[...Array(12)].map((_,c)=>r>=5&&c>=5?9:1));
+let R=5,C=5;
+const clampW=v=>Math.max(3,Math.min(8,v));
+const win=()=>{const P=[];for(let r=R-2;r<=R+2;r++)for(let c=C-2;c<=C+2;c++)P.push([r,c]);return P};
+const shiftE=(u,v)=>win().reduce((a,[r,c])=>a+(I[r+v][c+u]-I[r][c])**2,0);
+const grads=()=>win().map(([r,c])=>[(I[r][c+1]-I[r][c-1])/2,(I[r+1][c]-I[r-1][c])/2]);
+const eig=G=>{let a=0,c=0,b=0;G.forEach(([x,y])=>{a+=x*x;c+=y*y;b+=x*y});const t=a+c,d=Math.sqrt((a-c)**2+4*b*b);return[(t+d)/2,(t-d)/2]};
+const drawG=()=>{const s=$('gSvg'),W=s.clientWidth,H=s.clientHeight,G=grads(),cx=W/2,cy=H/2,k=Math.min(W,H)/2/5.5;
+ let sd=7;const jit=()=>((sd=sd*16807%2147483647)/2147483647-0.5)*6;
+ s.innerHTML=`<line x1="8" x2="${W-8}" y1="${cy}" y2="${cy}" stroke="#2f7a6c"/><line y1="8" y2="${H-8}" x1="${cx}" x2="${cx}" stroke="#2f7a6c"/>
+ <text x="${W-10}" y="${cy-6}" text-anchor="end" style="stroke:none">I<tspan font-size="10" dy="3">x</tspan></text><text x="${cx+6}" y="18" style="stroke:none">I<tspan font-size="10" dy="3">y</tspan></text>
+ ${G.map(([x,y])=>`<circle cx="${cx+x*k+jit()}" cy="${cy-y*k+jit()}" r="4" fill="#ff6f59" opacity=".85"/>`).join('')}`;};
+const roG=new ResizeObserver(drawG);roG.observe($('gFig'));
+const cDraw=()=>{const inW=new Set(win().map(([r,c])=>r*12+c));
+ $('img').innerHTML=I.flat().map((v,i)=>`<button aria-label="pixel" data-i="${i}" class="${inW.has(i)?'in':''}" style="background:${v>5?'#e6f5c8':'#0b2f29'}"></button>`).join('');
+ const dirs=[[-1,-1,'↖'],[0,-1,'↑'],[1,-1,'↗'],[-1,0,'←'],[0,0,''],[1,0,'→'],[-1,1,'↙'],[0,1,'↓'],[1,1,'↘']];
+ $('comp').innerHTML=dirs.map(([u,v,a])=>{if(!a)return'<span style="background:transparent"></span>';const e=shiftE(u,v);return`<span style="background:${e?`rgba(255,111,89,${Math.min(1,0.35+e/700)})`:'#063a32'}">${a}<small>${e}</small></span>`}).join('');
+ const[l1,l2]=eig(grads()),T=10,cls=l2>T?'Corner':l1>T?'Edge':'Flat';
+ $('cV').textContent=cls;$('cV').className='verdict '+(cls==='Corner'?'':'bad');
+ const zero=dirs.filter(([u,v,a])=>a&&shiftE(u,v)===0).length;
+ $('cSay').innerHTML=cls==='Flat'?'<b>Flat:</b> every shift gives 0 change, and all gradients sit at the origin.':cls==='Edge'?`<b>Edge:</b> shifting <b>along</b> the edge gives 0 change (${zero} dark arrows), across it gives a big change. The gradient dots all lie on <b>one line</b>.`:'<b>Corner:</b> <b>every</b> shift changes the window. The gradient dots spread along <b>two</b> directions (one group on the I<sub>x</sub> axis, one on the I<sub>y</sub> axis).';
+ drawG();};
+$('img').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(!b)return;const i=+b.dataset.i;R=clampW(Math.floor(i/12));C=clampW(i%12);cDraw()});
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{[R,C]=b.dataset.w.split(',').map(Number);cDraw()});
+cDraw();
+
+mkQuiz('quiz1',[
+ ['What is a corner in an image?',['A region where brightness changes in two directions','A region of constant brightness','A pixel with the highest brightness'],0,'Shifting the window any way changes it: two strong gradient directions.'],
+ ['What does the image gradient (Iₓ, Iᵧ) describe?',['The colour of the pixel','How fast brightness changes horizontally and vertically','The pixel\'s position'],1,'Iₓ = change left-right, Iᵧ = change up-down.'],
+ ['Why is the gradient distribution represented with an ellipse?',['To summarise how spread the gradients are in two principal directions','Because pixels are round','To count the pixels'],0,'Its two axis lengths = how strong the change is in each main direction.'],
+ ['True or False: an edge-like region has strong variation in one principal direction and weak variation in the other.',['True','False'],0,'Across the edge: strong. Along it: none.'],
+ ['True or False: a flat region has little intensity variation in both directions.',['True','False'],0,'Every shift gives (almost) no change.']
+]);
+
+/* idea 2: M and eigenvalues */
+const GP=[[[2,1,3,2],[1,2,2,3]],[[3,2,0,0],[0,0,4,3]],[[0.3,0.1,0.2,0.2],[0.1,0.2,0.1,0.3]],[[4,5,4,5],[0.2,0.1,0.2,0.1]]];
+$('gx').innerHTML=[0,1,2,3].map(i=>`<input type="number" step="1" id="gx${i}" aria-label="Ix ${i+1}">`).join('');
+$('gy').innerHTML=[0,1,2,3].map(i=>`<input type="number" step="1" id="gy${i}" aria-label="Iy ${i+1}">`).join('');
+const getG=()=>[0,1,2,3].map(i=>[+$('gx'+i).value||0,+$('gy'+i).value||0]);
+const Mof=G=>{let a=0,c=0,s=0;G.forEach(([x,y])=>{a+=x*x;c+=y*y;s+=x*y});const b=2*s,rt=Math.sqrt(b*b+(a-c)**2);return{a,c,s,b,rt,l1:(a+c+rt)/2,l2:(a+c-rt)/2}};
+const cls=(l1,l2)=>l1<5?'Flat':l1>4*Math.max(l2,0.0001)?'Edge':'Corner';
+const drawEl=()=>{const s=$('elSvg'),W=s.clientWidth,H=s.clientHeight,G=getG(),m=Mof(G),cx=W/2,cy=H/2,mx=Math.max(1,...G.map(([x,y])=>Math.max(Math.abs(x),Math.abs(y)))),k=(Math.min(W,H)/2-14)/mx;
+ const th=0.5*Math.atan2(2*m.s,m.a-m.c)*180/Math.PI,n=G.length,rx=Math.sqrt(Math.max(m.l1,0)/n)*k*1.4,ry=Math.sqrt(Math.max(m.l2,0)/n)*k*1.4;
+ s.innerHTML=`<line x1="6" x2="${W-6}" y1="${cy}" y2="${cy}" stroke="#2f7a6c"/><line y1="6" y2="${H-6}" x1="${cx}" x2="${cx}" stroke="#2f7a6c"/>
+ <ellipse cx="${cx}" cy="${cy}" rx="${Math.max(rx,2)}" ry="${Math.max(ry,2)}" transform="rotate(${-th} ${cx} ${cy})" fill="rgba(230,245,200,.15)" stroke="#e6f5c8" stroke-width="2.5"/>
+ ${G.map(([x,y])=>`<circle cx="${cx+x*k}" cy="${cy-y*k}" r="5" fill="#ff6f59"/><circle cx="${cx-x*k}" cy="${cy+y*k}" r="4" fill="none" stroke="#ff6f59" opacity=".5"/>`).join('')}
+ <text x="${W-8}" y="${cy-6}" text-anchor="end" style="stroke:none">Iₓ</text><text x="${cx+6}" y="16" style="stroke:none">Iᵧ</text>`;};
+const drawLm=()=>{const s=$('lmSvg'),W=s.clientWidth,H=s.clientHeight,m=Mof(getG()),L=Math.max(40,m.l1*1.15),l=26,b=24,t=8,r=8;
+ const X=v=>l+v/L*(W-l-r),Y=v=>H-b-v/L*(H-b-t);
+ s.innerHTML=`<polygon points="${X(0)},${Y(0)} ${X(L)},${Y(0)} ${X(L)},${Y(L/4)}" fill="rgba(255,111,89,.18)"/><polygon points="${X(0)},${Y(0)} ${X(0)},${Y(L)} ${X(L/4)},${Y(L)}" fill="rgba(255,111,89,.18)"/>
+ <polygon points="${X(0)},${Y(0)} ${X(L/4)},${Y(L)} ${X(L)},${Y(L)} ${X(L)},${Y(L/4)}" fill="rgba(230,245,200,.16)"/>
+ <rect x="${X(0)}" y="${Y(5*Math.max(1,L/40))}" width="${X(5*Math.max(1,L/40))-X(0)}" height="${Y(0)-Y(5*Math.max(1,L/40))}" fill="#063a32" stroke="#4f8f82"/>
+ <line x1="${X(0)}" y1="${Y(0)}" x2="${X(L)}" y2="${Y(0)}" stroke="#cfe3da"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(L)}" stroke="#cfe3da"/>
+ <text x="${X(L)}" y="${H-6}" text-anchor="end">λ₁ →</text><text x="4" y="${t+10}">λ₂</text>
+ <text x="${X(L*0.72)}" y="${Y(L*0.82)}" text-anchor="middle" style="fill:#e6f5c8;font-weight:700">corner</text>
+ <text x="${X(L*0.5)}" y="${Y(L*0.05)}" text-anchor="middle" style="fill:#ff8b7a;font-weight:700">edge</text>
+ <text x="${X(L*0.1)}" y="${Y(L*0.55)}" text-anchor="middle" style="fill:#ff8b7a;font-weight:700">edge</text>
+ <circle cx="${X(m.l1)}" cy="${Y(Math.max(m.l2,0))}" r="8" fill="#fff" stroke="#00463c" stroke-width="2"/>`;};
+const roEl=new ResizeObserver(drawEl);roEl.observe($('elFig'));const roLm=new ResizeObserver(drawLm);roLm.observe($('lmFig'));
+const mCalc=()=>{const G=getG(),m=Mof(G),c=cls(m.l1,m.l2),f=v=>+v.toFixed(4);
+ $('mV').textContent=c;$('mV').className='verdict '+(c==='Corner'?'':'bad');
+ $('mSay').innerHTML=`M = [${f(m.a)}  ${f(m.s)} ; ${f(m.s)}  ${f(m.c)}]<br>λ₁ = <b style="color:#e6f5c8">${f(m.l1)}</b>, λ₂ = <b style="color:#e6f5c8">${f(m.l2)}</b>`;
+ const R=[['a = ΣIₓ²','square each Iₓ, add',G.map(([x])=>M(p(x))+'²').join(' + '),'a = '+f(m.a),'Strength of left-right change.'],
+  ['c = ΣIᵧ²','square each Iᵧ, add',G.map(([,y])=>M(p(y))+'²').join(' + '),'c = '+f(m.c),'Strength of up-down change.'],
+  ['ΣIₓIᵧ, then b','multiply pairs, add; b = 2Σ',G.map(([x,y])=>`${p(x)}·${p(y)}`).join(' + ')+` = ${f(m.s)}`,'b = '+f(m.b),m.s===0?'Zero: gradients are axis-aligned, so M is diagonal (easy case).':'Off-diagonal of M is ΣIₓIᵧ = b/2.'],
+  ['Eigenvalues','½[(a + c) ± √(b² + (a − c)²)]',`½[${f(m.a+m.c)} ± √(${f(m.b)}² + ${f(m.a-m.c)}²)] = ½[${f(m.a+m.c)} ± ${f(m.rt)}]`,`λ = ${f(m.l1)}, ${f(m.l2)}`,'Plus gives λ₁ (bigger), minus gives λ₂.'],
+  ['Classify','compare λ₁ and λ₂','',c,c==='Flat'?'Both small.':c==='Edge'?'One much bigger than the other.':'Both large and similar.']];
+ $('mrows').innerHTML=R.map((r,i)=>row(r,i,i===4)).join('');drawEl();drawLm();};
+const gSet=k=>{GP[k][0].forEach((v,i)=>$('gx'+i).value=v);GP[k][1].forEach((v,i)=>$('gy'+i).value=v);mCalc()};
+document.querySelectorAll('.gin input').forEach(i=>i.addEventListener('input',mCalc));
+document.querySelectorAll('[data-gp]').forEach(b=>b.onclick=()=>gSet(+b.dataset.gp));
+gSet(0);
+
+mkQuiz('quiz2',[
+ ['Which region usually produces two small eigenvalues of the second-moment matrix?',['Flat','Edge','Corner'],0,'No change in any direction → both small.'],
+ ['Which eigenvalue pattern is most characteristic of an edge?',['Both small','One large, one small','Both large'],1,'Strong change across the edge, none along it.'],
+ ['What does an eigenvector of the second-moment matrix represent?',['A principal direction of local intensity change','The pixel colour','The window size'],0,'Eigenvectors = the ellipse axes = main directions of change.'],
+ ['True or False: a corner-like region has two small eigenvalues.',['True','False'],1,'Corner = two LARGE eigenvalues.'],
+ ['True or False: the second-moment matrix is built from local image-gradient products.',['True','False'],0,'Iₓ², IᵧIₓ and Iᵧ² summed over the window.']
+]);
+
+/* idea 3: Harris R */
+const RP=[[18,16,18,0.04,30],[18,16,18,0.06,30],[18,16,18,0.004,30],[9,3,4,0.04,30],[13,0,25,0.04,30]];
+const rget=()=>({a:+$('ra').value||0,s:+$('rs').value||0,c:+$('rc').value||0,k:+$('rk').value||0,T:+$('rT').value||0});
+const rlam=({a,s,c})=>{const rt=Math.sqrt((a-c)**2+4*s*s);return[(a+c+rt)/2,(a+c-rt)/2]};
+const drawR=()=>{const sv=$('rSvg'),W=sv.clientWidth,H=sv.clientHeight,o=rget(),[l1,l2]=rlam(o),L=Math.max(40,l1*1.2,l2*1.2),n=36,l=28,b=26,t=8,r=8;
+ const X=v=>l+v/L*(W-l-r),Y=v=>H-b-v/L*(H-b-t),cw=(W-l-r)/n,ch=(H-b-t)/n;let cells='';
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++){const x=(i+.5)/n*L,y=(j+.5)/n*L,R=x*y-o.k*(x+y)**2;const col=R>o.T?'rgba(230,245,200,.55)':R<0?'rgba(255,111,89,.45)':'rgba(6,58,50,.9)';cells+=`<rect x="${l+i*cw}" y="${H-b-(j+1)*ch}" width="${cw+.5}" height="${ch+.5}" fill="${col}"/>`}
+ sv.innerHTML=cells+`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(L)}" y2="${Y(0)}" stroke="#cfe3da"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(L)}" stroke="#cfe3da"/>
+ <text x="${X(L)}" y="${H-6}" text-anchor="end">λ₁ → ${Math.round(L)}</text><text x="4" y="${t+12}">λ₂</text>
+ <circle cx="${X(l1)}" cy="${Y(Math.max(0,l2))}" r="9" fill="#fff" stroke="#00463c" stroke-width="2.5"/>
+ <text x="${X(l1)+(X(l1)>W*.7?-14:14)}" y="${Y(Math.max(0,l2))-12}" text-anchor="${X(l1)>W*.7?'end':'start'}" style="fill:#fff;font-weight:700">(${+l1.toFixed(2)}, ${+l2.toFixed(2)})</text>`;};
+const roR=new ResizeObserver(drawR);roR.observe($('rFig'));
+const rCalc=()=>{const o=rget(),det=o.a*o.c-o.s*o.s,tr=o.a+o.c,R=det-o.k*tr*tr,[l1,l2]=rlam(o),f=v=>+v.toFixed(4);$('rs2').value=o.s;
+ const v=R>o.T?['Corner','']:R<0?['Edge','bad']:['Not a corner (flat / weak)','bad'];
+ $('rV').textContent=v[0];$('rV').className='verdict '+v[1];$('rBig').textContent='R = '+f(R);
+ const Rr=[['Determinant','det = a·c − s²',`${M(o.a)}×${M(o.c)} − ${M(p(o.s))}²`,'det = '+f(det),`Check: λ₁λ₂ = ${f(l1)}×${f(l2)} = ${f(l1*l2)}.`],
+  ['Trace','trace = a + c',`${M(o.a)} + ${M(o.c)}`,'trace = '+f(tr),`Check: λ₁ + λ₂ = ${f(l1+l2)}.`],
+  ['Harris response','R = det − k·trace²',`${f(det)} − ${M(o.k)}×${f(tr)}² = ${f(det)} − ${f(o.k*tr*tr)}`,'R = '+f(R),'Square the trace first, then multiply by k.'],
+  ['Decide','R vs T = '+o.T,`${f(R)} ${R>o.T?'&gt;':'≤'} ${o.T}`,v[0],R>o.T?'Large positive → corner.':R<0?'Negative → one eigenvalue dominates → edge.':'Positive but below the threshold → not a corner.']];
+ $('rrows').innerHTML=Rr.map((r,i)=>row(r,i,i===3)).join('');drawR();};
+['ra','rs','rc','rk','rT'].forEach(i=>$(i).addEventListener('input',rCalc));
+document.querySelectorAll('[data-rp]').forEach(b=>b.onclick=()=>{RP[+b.dataset.rp].forEach((v,i)=>$(['ra','rs','rc','rk','rT'][i]).value=v);rCalc()});
+RP[0].forEach((v,i)=>$(['ra','rs','rc','rk','rT'][i]).value=v);rCalc();
+
+mkQuiz('quiz3',[
+ ['The Harris corner response is commonly written as:',['R = det(M) − k·trace(M)²','R = trace(M) − k·det(M)','R = λ₁ + λ₂'],0,'det − k·trace², with k ≈ 0.04–0.06.'],
+ ['Why does Harris use determinant and trace instead of explicitly computing eigenvalues?',['They are cheaper (no square root) and still capture both eigenvalues','They are more accurate','Eigenvalues do not exist for M'],0,'det = λ₁λ₂ and trace = λ₁ + λ₂ come straight from M\'s entries.'],
+ ['For a 2×2 matrix [a b; c d], the determinant equals:',['ad − bc','a + d','ab − cd'],0,'Main diagonal product minus the other diagonal product.'],
+ ['True or False: the determinant of M equals the sum of its eigenvalues.',['True','False'],1,'det = product λ₁λ₂. The trace is the sum.'],
+ ['What does rotating the image coordinate system do to the eigenvalues of M?',['Nothing: they stay the same','They swap signs','They double'],0,'The ellipse rotates but keeps its shape, so λ, det and trace don\'t change.'],
+ ['The constant k in the Harris response controls:',['how strongly edge-like (unequal λ) responses are penalised','the window size','the image brightness'],0,'Bigger k → bigger trace² penalty → fewer corners.'],
+ ['True or False: Harris response uses only the largest eigenvalue.',['True','False'],1,'It uses both, through det and trace.']
+]);
+
+/* idea 4: NMS */
+const RG=[[2,4,5,3,1,0,1,2],[3,28,35,26,4,2,1,0],[4,33,52,38,6,3,2,1],[2,25,31,24,5,8,3,2],[1,3,5,6,18,30,22,3],[0,2,4,9,27,41,33,4],[1,1,3,5,21,29,24,2],[0,1,2,3,4,3,2,1]];
+const NT=20;let nI=-1,nDone=new Set(),nBusy=false;
+const nbrs=(r,c)=>{const v=[];for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const rr=r+i,cc=c+j;if(rr>=0&&rr<8&&cc>=0&&cc<8)v.push([rr,cc])}return v};
+const keep=(r,c)=>RG[r][c]>NT&&nbrs(r,c).every(([rr,cc])=>RG[rr][cc]<=RG[r][c]);
+const nDraw=()=>{const r0=Math.floor(nI/8),c0=nI%8,win=nI>=0?new Set(nbrs(r0,c0).map(([r,c])=>r*8+c)):new Set();
+ $('nmsG').innerHTML=RG.flat().map((v,i)=>{const r=Math.floor(i/8),c=i%8,d=nDone.has(i),k=d&&keep(r,c),a=Math.min(1,v/52);
+  return`<span style="background:rgba(255,111,89,${0.12+0.8*a});${d&&!k?'opacity:.3;':''}${k?'outline:3px solid #e6f5c8;':''}${win.has(i)&&!k?'outline:2px solid #fff;':''}${i===nI?'transform:scale(1.08);':''}">${v}</span>`}).join('');
+ if(nI<0)return;const v=RG[r0][c0],mx=Math.max(...nbrs(r0,c0).map(([r,c])=>RG[r][c])),k=keep(r0,c0);
+ $('nmsV').textContent=k?'Keep':'Suppress';$('nmsV').className='verdict '+(k?'':'bad');
+ $('nmsSay').innerHTML=`Centre = ${v}, biggest in window = ${mx}<br>${v<=NT?`${v} ≤ T = ${NT} → too weak.`:v<mx?`${mx} &gt; ${v} → a neighbour is bigger.`:`${v} is the max and &gt; ${NT} → <b style="color:#e6f5c8">corner point</b>.`}`;};
+$('nmsG').addEventListener('click',e=>{const t=e.target.closest('span');if(!t||nBusy)return;nI=[...$('nmsG').children].indexOf(t);nDone.add(nI);nDraw()});
+$('nmsPlay').onclick=async()=>{if(nBusy)return;nBusy=true;nDone.clear();for(let i=0;i<64;i++){nI=i;nDone.add(i);nDraw();await wait(RG[Math.floor(i/8)][i%8]>NT?500:90)}nI=-1;nDraw();$('nmsV').textContent='2 corners found';$('nmsV').className='verdict';$('nmsSay').innerHTML='Two blobs of high R → exactly <b>two</b> points kept: 52 and 41.';nBusy=false};
+$('nmsReset').onclick=()=>{if(nBusy)return;nI=-1;nDone.clear();nDraw();$('nmsV').textContent='Ready';$('nmsV').className='verdict';$('nmsSay').innerHTML='Press <b>Play</b> or click any cell.'};
+nDraw();
+
+mkQuiz('quiz4',[
+ ['What does non-maximal suppression do?',['Keeps only local maxima of the response and removes their neighbours','Blurs the image','Increases the threshold'],0,'One point per corner: the peak of each blob.'],
+ ['If the centre of a response window is not the largest value, NMS will…',['retain it','suppress it'],1,'A bigger neighbour means this isn\'t the peak.'],
+ ['True or False: NMS retains every pixel above a fixed threshold, even if a neighbour is larger.',['True','False'],1,'It must also be the local maximum.'],
+ ['What is the main purpose of NMS in corner detection?',['To get one precise point per corner instead of a cluster','To compute eigenvalues','To rotate the image'],0,'Many pixels near a corner have high R; we want just one.']
+]);
+
+const ideas=['What a corner is','The matrix M and its eigenvalues','Harris response R = det − k·trace²','Non-maximum suppression'];
+const NOW=3;$('road').innerHTML=ideas.map((t,i)=>i<=NOW?`<li class="${i===NOW?'now':''}"><a href="#${i?'idea'+(i+1):'top'}"><b>Idea ${i+1}${i===NOW?' · new':' · done'}</b>${t}</a></li>`:`<li><b>Idea ${i+1}</b>${t}</li>`).join('');
+}
+</script>
+</body>
+</html>
